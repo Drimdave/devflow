@@ -1,3 +1,5 @@
+import type { FailureInfo } from "./errors";
+
 // Core types for the DevFlow execution engine. Pure TypeScript, no framework imports,
 // so it can be tested on its own and run anywhere Node runs.
 
@@ -27,26 +29,38 @@ export interface EngineEdge {
  */
 export type StepStatus = "success" | "simulated" | "skipped" | "failed";
 
+export interface HttpAttempt {
+    attempt: number;
+    status?: number;
+    code?: FailureInfo["code"];
+    retryDelayMs?: number;
+}
+
 export interface StepResult {
+    attempts?: number;
+    attemptHistory?: HttpAttempt[];
     nodeId: string;
     label: string;
     status: StepStatus;
     output?: unknown;
     error?: string;
+    failure?: FailureInfo;
     /** Human explanation (why simulated / skipped, or what a node did). */
     note?: string;
     startedAt: string;
     durationMs: number;
 }
 
-export type RunStatus = "success" | "failed";
+export type RunStatus = "success" | "recovered" | "failed";
 
 export interface RunSummary {
     status: RunStatus;
     steps: StepResult[];
+    handledErrors?: FailureInfo[];
     startedAt: string;
     durationMs: number;
     error?: string;
+    failure?: FailureInfo;
 }
 
 export type EngineEvent =
@@ -91,6 +105,8 @@ export interface RunContext {
     /** Outputs of finished nodes, keyed by node id. */
     outputs: Record<string, unknown>;
     deadline: number;
+    httpAttempts?: HttpAttempt[];
+    waitForRetry?: (ms: number) => Promise<void>;
     limits: RunLimits;
     counters: { http: number; llm: number; email: number };
     /** Account-level gate checked before each real email. Returns a reason to refuse, or null to allow. */

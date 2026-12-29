@@ -1,4 +1,7 @@
-import { executeNode, ExecError, kindOf } from "./executors";
+import { conditionExpression, executeNode, ExecError, kindOf } from "./executors";
+import { failureInfo, type FailureInfo } from "./errors";
+import { prepareRoutes, routable } from "./recovery";
+import { outputIssue } from "./outputs";
 import { makeRedactor } from "./redact";
 import { pickTrigger, type RunStart } from "./triggers";
 import {
@@ -14,6 +17,10 @@ import {
 } from "./types";
 
 export interface RunOptions {
+    /** In-process fake clock adapter for offline tests. */
+    waitForRetry?: RunContext["waitForRetry"];
+    /** In-process adapter for offline simulations. Never read this from a request body. */
+    executeStep?: typeof executeNode;
     /** Payload for the trigger (otherwise its sample data is used). */
     input?: unknown;
     /** What started this run: picks which trigger fires. Defaults to a manual run (the Run button). */
@@ -91,14 +98,16 @@ export async function runWorkflow(rawNodes: any[], rawEdges: any[] | undefined, 
     const limits: RunLimits = { ...DEFAULT_LIMITS, ...opts.limits };
     const started = Date.now();
     const startedAt = new Date(started).toISOString();
-    const fail = (error: string, steps: StepResult[] = []): RunSummary => ({ status: "failed", steps, startedAt, durationMs: Date.now() - started, error });
+    const fail = (error: string, code: ExecError["code"] = "INVALID_CONFIGURATION"): RunSummary =>
+        redact.any({ status: "failed" as const, steps: [], startedAt, durationMs: Date.now() - started,
+            error, failure: failureInfo(new ExecError(error, undefined, code)) });
 
     const all = normalizeNodes(rawNodes);
     const byKind = new Map(all.map((n) => [n.id, kindOf(n)]));
     // Edges leaving a Switch carry their case name; for everything else only Yes/No mean a branch
     const edges = normalizeEdges(rawEdges).map((e) => (byKind.get(e.source) === "switch" ? { ...e, branch: e.handle ?? null } : e));
     if (all.length === 0) return fail("There are no nodes to run");
-    if (all.length > limits.maxNodes) return fail(`A workflow can have at most ${limits.maxNodes} nodes`);
+    if (all.length > limits.maxNodes) return fail(`A workflow can have at most ${limits.maxNodes} nodes`, "EXECUTION_LIMIT");
 
     const byId = new Map(all.map((n) => [n.id, n]));
     const warnings: string[] = [];
@@ -106,6 +115,7 @@ export async function runWorkflow(rawNodes: any[], rawEdges: any[] | undefined, 
         input: opts.input ?? {},
         triggerInput: opts.input,
         outputs: {},
+        waitForRetry: opts.waitForRetry,
         deadline: started + limits.totalTimeoutMs,
         limits,
         counters: { http: 0, llm: 0, email: 0 },
@@ -137,20 +147,34 @@ export async function runWorkflow(rawNodes: any[], rawEdges: any[] | undefined, 
     const order = topoOrder(nodes, runEdges);
     if (!order) return fail("This workflow has a loop. Connections must flow one way.");
 
+    const routes = opts.onlyNodeId ? new Set<string>() : prepareRoutes(nodes, runEdges, byKind);
+    if (typeof routes === "string") return fail(routes);
+    const handledErrors: FailureInfo[] = [];
+    const recovering = new Set<string>();
     const incoming = new Map<string, EngineEdge[]>();
     for (const e of runEdges) incoming.set(e.target, [...(incoming.get(e.target) ?? []), e]);
-    const chosen = new Map<string, string>(); // logic node -> branch it took
+    const chosen = new Map<string, string>(); // selected logic or HTTP output
     const reached = new Set<string>();
+    const active = (edge: EngineEdge) => {
+        if (!reached.has(edge.source)) return false;
+        if (routes.has(edge.source)) return edge.branch === chosen.get(edge.source);
+        return byId.get(edge.source)?.type !== "logic" || edge.branch === null ||
+            chosen.get(edge.source)?.toLowerCase() === edge.branch.toLowerCase();
+    };
     const steps: StepResult[] = [];
     let failure: string | undefined;
+    let detail: FailureInfo | undefined;
 
+    const attemptCount = () => ctx.httpAttempts?.length;
     const record = (r: StepResult) => {
-        const safe = redact.any(r);
+        const history = ctx.httpAttempts;
+        const safe = redact.any(history?.length ? { ...r, attempts: history.length, attemptHistory: history } : r);
         steps.push(safe);
         emit({ type: "node-finished", result: safe });
     };
 
     for (const id of order) {
+        ctx.httpAttempts = undefined;
         const node = byId.get(id)!;
         const t0 = Date.now();
         const base = { nodeId: id, label: node.label, startedAt: new Date(t0).toISOString() };
@@ -162,16 +186,11 @@ export async function runWorkflow(rawNodes: any[], rawEdges: any[] | undefined, 
             ? false
             : node.type === "trigger" || !!opts.onlyNodeId
             ? true
-            : parentEdges.some((e) => {
-                if (!reached.has(e.source)) return false;
-                const src = byId.get(e.source)!;
-                if (src.type !== "logic" || e.branch === null) return true;
-                return chosen.get(e.source)?.toLowerCase() === e.branch.toLowerCase();
-            });
+            : parentEdges.some(active);
 
         if (!live || failure) {
             // Say WHY it didn't run: a branch not taken reads differently from a path that no trigger of this run reaches
-            const branchNotTaken = parentEdges.some((e) => reached.has(e.source) && byId.get(e.source)?.type === "logic" && e.branch !== null);
+            const branchNotTaken = parentEdges.some(e => reached.has(e.source) && !active(e));
             const note = failure
                 ? "Not run because an earlier step failed"
                 : isOtherTrigger
@@ -186,31 +205,72 @@ export async function runWorkflow(rawNodes: any[], rawEdges: any[] | undefined, 
         }
 
         emit({ type: "node-started", nodeId: id });
-        const parents = (incoming.get(id) ?? []).filter((e) => reached.has(e.source));
+        const parents = parentEdges.filter(active);
+        if (parents.some(e => recovering.has(e.source) || (routes.has(e.source) && e.branch === "error"))) {
+            recovering.add(id);
+        }
         ctx.previous = parents.length ? ctx.outputs[parents[parents.length - 1].source] : undefined;
         if (node.type === "trigger" && ctx.input && typeof ctx.input === "object" && !Object.keys(ctx.input as object).length) ctx.input = {};
 
         try {
-            if (Date.now() >= ctx.deadline) throw new ExecError(`The run exceeded ${Math.round(limits.totalTimeoutMs / 1000)}s`);
-            const res = await executeNode(node, ctx);
+            if (Date.now() >= ctx.deadline) throw new ExecError(`The run exceeded ${Math.round(limits.totalTimeoutMs / 1000)}s`, undefined, "EXECUTION_LIMIT");
+            // Check only reached consumers, before they can route or send anything.
+            if (node.type !== "trigger") {
+                const expr = byKind.get(id) === "condition" ? conditionExpression(node) : undefined;
+                const issue = outputIssue(node.config, byKind, expr);
+                if (issue) throw new ExecError(issue, undefined, "INVALID_OUTPUT_REFERENCE");
+            }
+            const res = await (opts.executeStep ?? executeNode)(node, ctx);
             // Later nodes only ever see scrubbed data, so a remote service echoing a credential back can't smuggle it onward
             const safeOutput = redact.any(res.output);
             ctx.outputs[id] = safeOutput;
             if (node.type === "trigger" && !opts.onlyNodeId) ctx.input = safeOutput;
-            if (res.branch) chosen.set(id, res.branch);
+            if (routes.has(id)) chosen.set(id, "success");
+            else if (res.branch) chosen.set(id, res.branch);
             reached.add(id);
             const status = res.status ?? "success";
-            record({ ...base, status, output: clipOutput(res.output), note: res.note, durationMs: Date.now() - t0 });
+            record({ ...base, status, output: clipOutput(safeOutput), note: res.note, durationMs: Date.now() - t0 });
+            if (recovering.has(id) && status === "simulated") {
+                const issue = new ExecError("Recovery was simulated. Configure the handler before running again.");
+                failure = issue.message;
+                detail = redact.any(failureInfo(issue, id));
+                emit({ type: "log", nodeId: id, level: "error", message: failure });
+                continue;
+            }
             emit({ type: "log", nodeId: id, level: status === "simulated" ? "warning" : "success", message: `${node.label}: ${res.note ?? (status === "success" ? "done" : status)}` });
-        } catch (e: any) {
-            const message = e?.message || "Step failed";
+        } catch (e) {
+            const error = e instanceof ExecError ? e : new ExecError("Unexpected step failure", undefined, "INTERNAL_ERROR");
+            const kind = byKind.get(id);
+            const uncertain = (kind === "http" && !error.retryable || kind === "chat" || kind === "email" || kind === "database")
+                && ["NETWORK_ERROR", "REQUEST_TIMEOUT", "DATABASE_ERROR", "HTTP_SERVER_ERROR", "HTTP_SERVICE_UNAVAILABLE"].includes(error.code);
+            const note = uncertain ? "The remote service may have processed the request. Check before repeating it." : undefined;
+            const message = redact.str(error.message);
+            const info = redact.any(failureInfo(error, id, attemptCount()));
+            if (routes.has(id) && !recovering.has(id) && routable(info) && Date.now() < ctx.deadline) {
+                // Retain the failed step. Expose only the sanitized metadata to the error path.
+                const output = { ok: false, status: info.status ?? null, error: info };
+                ctx.outputs[id] = output;
+                chosen.set(id, "error");
+                reached.add(id);
+                handledErrors.push(info);
+                record({ ...base, status: "failed", error: message, failure: info, output,
+                    note: note ? "Routed to error handler. " + note : "Routed to error handler", durationMs: Date.now() - t0 });
+                emit({ type: "log", nodeId: id, level: "warning", message: `${node.label}: ${message}. Running error handler.` });
+                continue;
+            }
+            detail = info;
             failure = `${node.label}: ${message}`;
-            const output = e instanceof ExecError ? clipOutput(e.output) : undefined;
-            record({ ...base, status: "failed", error: message, output, durationMs: Date.now() - t0 });
+            const output = clipOutput(redact.any(error.output));
+            record({ ...base, status: "failed", error: message, failure: detail, note, output, durationMs: Date.now() - t0 });
             emit({ type: "log", nodeId: id, level: "error", message: failure });
         }
     }
 
     for (const w of new Set(warnings)) emit({ type: "log", level: "warning", message: w });
-    return { status: failure ? "failed" : "success", steps, startedAt, durationMs: Date.now() - started, ...(failure ? { error: redact.str(failure) } : {}) };
+    return {
+        status: failure ? "failed" : handledErrors.length ? "recovered" : "success",
+        steps, startedAt, durationMs: Date.now() - started,
+        ...(handledErrors.length ? { handledErrors } : {}),
+        ...(failure ? { error: redact.str(failure), failure: detail } : {}),
+    };
 }

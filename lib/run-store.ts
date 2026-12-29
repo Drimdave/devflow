@@ -1,11 +1,11 @@
 import { sql } from "@/lib/db";
 import { RETENTION, shrinkSteps } from "@/lib/run-retention";
-import type { StepResult } from "@/lib/engine/types";
+import type { RunStatus, StepResult } from "@/lib/engine/types";
 
 export interface RunRecord {
     workflowId: string;
     userId: string;
-    status: "success" | "failed";
+    status: RunStatus;
     mode: "full" | "node" | "webhook" | "schedule";
     startedAt: string;
     durationMs: number;
@@ -39,7 +39,7 @@ export async function saveRun(run: RunRecord, pruneOdds = 0.2): Promise<string |
         INSERT INTO workflow_runs (workflow_id, user_id, status, mode, started_at, duration_ms, error, steps_json)
         VALUES (${run.workflowId}, ${run.userId}, ${run.status}, ${run.mode}, ${run.startedAt}, ${run.durationMs}, ${run.error ?? null}, ${JSON.stringify(steps)}::jsonb)
         RETURNING id`;
-    if (Math.random() < pruneOdds) pruneWorkflowRuns(run.workflowId).catch((e) => console.error("Run pruning failed:", e?.message));
+    if (Math.random() < pruneOdds) pruneWorkflowRuns(run.workflowId).catch(() => console.error("Run pruning failed."));
     return rows[0] ? String(rows[0].id) : undefined;
 }
 

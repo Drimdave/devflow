@@ -1,3 +1,4 @@
+import { recordHistory } from "@/lib/run-history";
 import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { loadSecrets } from "@/lib/credentials";
@@ -5,6 +6,7 @@ import { emailGate } from "@/lib/email-quota";
 import { clientIp } from "@/lib/rate-limit";
 import { rateLimit } from "@/lib/limits";
 import { saveRun } from "@/lib/run-store";
+import { webhookStatus } from "@/lib/engine/recovery";
 import { runWorkflow } from "@/lib/engine/run";
 
 // Public endpoint: anyone holding a workflow's secret URL can trigger it.
@@ -51,28 +53,26 @@ export async function POST(req: Request, context: RouteContext) {
     let summary;
     try {
         summary = await runWorkflow(Array.isArray(wf.nodes_json) ? wf.nodes_json : [], Array.isArray(wf.edges_json) ? wf.edges_json : [], { start: "webhook", input, secrets: await loadSecrets(wf.user_id), emailGate: () => emailGate(wf.user_id) });
-    } catch (err) {
-        console.error("Webhook run crashed:", err);
+    } catch {
+        console.error("Webhook run crashed.");
         return NextResponse.json({ error: "The workflow couldn't run" }, { status: 500 });
     }
 
-    let runId: string | undefined;
-    try {
-        if (summary.steps.length === 0) throw new Error("nothing ran"); // e.g. no Webhook trigger: don't record an empty run
-        runId = await saveRun({ workflowId: String(wf.id), userId: wf.user_id, status: summary.status, mode: "webhook", startedAt: summary.startedAt, durationMs: summary.durationMs, error: summary.error, steps: summary.steps });
-    } catch (err) {
-        if ((err as Error).message !== "nothing ran") console.error("Failed to save webhook run:", err);
-    }
+    const history = await recordHistory(summary.steps.length > 0, () => saveRun({
+        workflowId: String(wf.id), userId: wf.user_id, status: summary.status, mode: "webhook",
+        startedAt: summary.startedAt, durationMs: summary.durationMs, error: summary.error, steps: summary.steps
+    }));
 
     return NextResponse.json(
         {
             status: summary.status,
-            runId,
+            ...history,
             durationMs: summary.durationMs,
-            ...(summary.error ? { error: summary.error } : {}),
+            handledErrors: summary.handledErrors,
+            ...(summary.error ? { error: summary.error, failure: summary.failure } : {}),
             steps: summary.steps.map((s) => ({ node: s.label, status: s.status })),
         },
-        { status: summary.status === "success" ? 200 : 422 }
+        { status: webhookStatus(summary.status) }
     );
 }
 

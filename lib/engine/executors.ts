@@ -1,16 +1,13 @@
 import { ConditionError, evaluateCondition } from "./condition";
 import { SWITCH_DEFAULT, isSwitchNode, switchCases } from "./switch";
 import { makeRedactor } from "./redact";
+import { chargeHttp, requestTimeout, requestWithRetries, transportFailure } from "./retry";
 import { safeFetch } from "./safe-fetch";
 import { lookup, resolveDeep, resolveString } from "./template";
 import type { EngineNode, ExecResult, RunContext } from "./types";
 
-/** Thrown by an executor when it fails but still has useful output to show (e.g. an HTTP 404 body). */
-export class ExecError extends Error {
-    constructor(message: string, public output?: unknown) {
-        super(message);
-    }
-}
+import { ExecError, httpFailure } from "./errors";
+export { ExecError } from "./errors";
 
 export type NodeExecKind = "trigger" | "delay" | "condition" | "http" | "llm" | "chat" | "email" | "switch" | "database" | "transform" | "simulated";
 
@@ -86,7 +83,7 @@ function checkSecretRefs(node: EngineNode, kind: NodeExecKind, ctx: RunContext) 
     for (const m of json.matchAll(SECRET_REF)) {
         if (kind === "llm") throw new ExecError("Saved credentials can't be used in AI prompts");
         if (!SECRET_SINKS.includes(kind)) throw new ExecError("Saved credentials can only be used in HTTP request, message, email and database nodes");
-        if (!(m[1] in ctx.secrets)) throw new ExecError(`Credential ${m[1]} isn't saved. Add it in Settings → Credentials.`);
+        if (!(m[1] in ctx.secrets)) throw new ExecError(`Credential ${m[1]} isn't saved. Add it in Settings → Credentials.`, undefined, "MISSING_CREDENTIAL");
     }
 }
 
@@ -128,7 +125,7 @@ const OP_WORDS: Record<string, string> = {
     contains: "contains", not_contains: "!contains", starts_with: "startsWith", ends_with: "endsWith",
 };
 
-function conditionExpression(node: EngineNode): string | undefined {
+export function conditionExpression(node: EngineNode): string | undefined {
     const direct = setting(node, "condition");
     if (typeof direct === "string" && direct.trim()) return direct;
     if (typeof direct === "boolean") return String(direct);
@@ -240,13 +237,13 @@ async function runDatabase(node: EngineNode, ctx: RunContext): Promise<ExecResul
 
     const { text: sqlText, params } = parameterize(query, vars(ctx), ctx);
     const remaining = ctx.deadline - Date.now();
-    if (remaining < 500) throw new ExecError("The run ran out of time before this query");
+    if (remaining < 500) throw new ExecError("The run ran out of time before this query", undefined, "EXECUTION_LIMIT");
     ctx.log("Running SQL…");
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
         const rows = (await Promise.race([
             dbClient.query(conn, sqlText, params),
-            new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new ExecError("The query took too long (10s limit)")), Math.min(10_000, remaining)); }),
+            new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new ExecError("The query took too long (10s limit)", undefined, "REQUEST_TIMEOUT")), Math.min(10_000, remaining)); }),
         ])) as unknown[];
         const list = Array.isArray(rows) ? rows : [];
         const clipped = list.slice(0, MAX_ROWS);
@@ -256,7 +253,8 @@ async function runDatabase(node: EngineNode, ctx: RunContext): Promise<ExecResul
         };
     } catch (e: any) {
         if (e instanceof ExecError) throw e;
-        throw new ExecError(String(e?.message || "The query failed").slice(0, 300));
+        const reason = /does not exist/i.test(String(e?.message)) ? "A referenced database object does not exist" : "The query failed";
+        throw new ExecError(reason, undefined, "DATABASE_ERROR");
     } finally {
         if (timer) clearTimeout(timer);
     }
@@ -267,7 +265,6 @@ async function runDatabase(node: EngineNode, ctx: RunContext): Promise<ExecResul
 const VERBS = ["get", "post", "put", "patch", "delete", "head"];
 
 async function runHttp(node: EngineNode, ctx: RunContext): Promise<ExecResult> {
-    if (++ctx.counters.http > ctx.limits.maxHttpCalls) throw new ExecError(`A run can make at most ${ctx.limits.maxHttpCalls} HTTP requests`);
     const v = vars(ctx);
     const rawUrl = text(setting(node, "url"));
     if (mentionsSecret([rawUrl, setting(node, "headers"), setting(node, "body")]) && !authorityIsFixed(rawUrl)) {
@@ -296,30 +293,20 @@ async function runHttp(node: EngineNode, ctx: RunContext): Promise<ExecResult> {
         }
     }
 
-    const remaining = ctx.deadline - Date.now();
-    if (remaining < 500) throw new ExecError("The run ran out of time before this request");
-    ctx.log(`${method} ${url}`);
-    let res;
-    try {
-        res = await httpClient.fetch(url, { method, headers, body, timeoutMs: Math.min(10_000, remaining) });
-    } catch (e: any) {
-        throw new ExecError(e?.message || "Request failed");
-    }
-
+    const res = await requestWithRetries(ctx, httpClient.fetch, { method, url, headers, body }, setting(node, "maxRetries"));
     const isJson = /json/i.test(res.headers["content-type"] ?? "");
     let parsed: unknown = res.body;
     if (isJson) {
         try { parsed = JSON.parse(res.body); } catch { /* keep text */ }
     }
     const output = { status: res.status, ok: res.status < 400, url: res.url, body: parsed, ...(res.truncated ? { truncated: true } : {}) };
-    if (res.status >= 400) throw new ExecError(`HTTP ${res.status} ${res.statusText}`.trim(), output);
     return { output, note: `${method} ${url} → ${res.status}${res.truncated ? " (response truncated)" : ""}` };
 }
 
 // ── llm ─────────────────────────────────────────────────────────────────
 
 async function runLlm(node: EngineNode, ctx: RunContext): Promise<ExecResult> {
-    if (++ctx.counters.llm > ctx.limits.maxLlmCalls) throw new ExecError(`A run can make at most ${ctx.limits.maxLlmCalls} AI calls`);
+    if (++ctx.counters.llm > ctx.limits.maxLlmCalls) throw new ExecError(`A run can make at most ${ctx.limits.maxLlmCalls} AI calls`, undefined, "EXECUTION_LIMIT");
     const v = varsNoSecrets(ctx);
     const configured = setting(node, "prompt") ?? setting(node, "instruction") ?? setting(node, "text");
     const basePrompt = text(resolveString(text(configured) || node.label, v, ctx.warnings)).slice(0, 6000);
@@ -352,7 +339,9 @@ async function runLlm(node: EngineNode, ctx: RunContext): Promise<ExecResult> {
             if (!(s === 429 || s === 404 || (typeof s === "number" && s >= 500))) break;
         }
     }
-    throw new ExecError((lastErr as any)?.message?.slice(0, 200) || "The AI call failed");
+    const status = (lastErr as { status?: number })?.status;
+    if (typeof status === "number") throw httpFailure(status, "POST", `AI request failed (HTTP ${status})`);
+    throw new ExecError("The AI call failed", undefined, "PROVIDER_ERROR");
 }
 
 // ── chat (Slack / Discord incoming webhooks) ────────────────────────────
@@ -372,15 +361,15 @@ async function runChat(node: EngineNode, ctx: RunContext): Promise<ExecResult> {
             note: `Nothing was sent. Add a ${provider || "chat"} webhook URL in this node's settings to post for real.`,
         };
     }
-    if (++ctx.counters.http > ctx.limits.maxHttpCalls) throw new ExecError(`A run can make at most ${ctx.limits.maxHttpCalls} HTTP requests`);
+    chargeHttp(ctx);
     const payload = provider.includes("discord") ? { content: message } : { text: message };
     let res;
     try {
-        res = await httpClient.fetch(webhook, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload), timeoutMs: Math.min(10_000, Math.max(500, ctx.deadline - Date.now())) });
-    } catch (e: any) {
-        throw new ExecError(e?.message || "Couldn't reach the webhook");
+        res = await httpClient.fetch(webhook, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload), timeoutMs: requestTimeout(ctx), onRedirect: () => chargeHttp(ctx) });
+    } catch (e) {
+        throw transportFailure(e, "POST");
     }
-    if (res.status >= 400) throw new ExecError(`${provider || "Webhook"} rejected the message (HTTP ${res.status})`, { status: res.status, body: res.body.slice(0, 300) });
+    if (res.status >= 400) throw httpFailure(res.status, "POST", `Webhook rejected the message (HTTP ${res.status})`);
     return { output: { delivered: true, status: res.status, message }, note: `Posted to ${provider || "webhook"}` };
 }
 
@@ -427,10 +416,10 @@ async function runEmail(node: EngineNode, ctx: RunContext): Promise<ExecResult> 
         return { status: "simulated", output: { wouldSend: { to, subject, text: textBody.slice(0, 500) } }, note: "Nothing was sent. Save your Resend API key in Settings → Credentials and set this node's apiKey to {{secrets.RESEND_API_KEY}}." };
     }
 
-    if (++ctx.counters.email > ctx.limits.maxEmails) throw new ExecError(`A run can send at most ${ctx.limits.maxEmails} emails`);
+    if (++ctx.counters.email > ctx.limits.maxEmails) throw new ExecError(`A run can send at most ${ctx.limits.maxEmails} emails`, undefined, "EXECUTION_LIMIT");
     const blocked = await ctx.emailGate?.();
-    if (blocked) throw new ExecError(blocked);
-    if (++ctx.counters.http > ctx.limits.maxHttpCalls) throw new ExecError(`A run can make at most ${ctx.limits.maxHttpCalls} HTTP requests`);
+    if (blocked) throw new ExecError(blocked, undefined, "EXECUTION_LIMIT");
+    chargeHttp(ctx);
 
     ctx.log(`Sending email to ${to.length} recipient${to.length > 1 ? "s" : ""}…`);
     let res;
@@ -439,17 +428,18 @@ async function runEmail(node: EngineNode, ctx: RunContext): Promise<ExecResult> 
             method: "POST",
             headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
             body: JSON.stringify({ from, to, subject, ...(textBody ? { text: textBody } : {}), ...(html ? { html } : {}), ...(replyTo ? { reply_to: replyTo } : {}) }),
-            timeoutMs: Math.min(10_000, Math.max(500, ctx.deadline - Date.now())),
+            timeoutMs: requestTimeout(ctx), onRedirect: () => chargeHttp(ctx),
         });
-    } catch (e: any) {
-        throw new ExecError(e?.message || "Couldn't reach Resend");
+    } catch (e) {
+        throw transportFailure(e, "POST");
     }
 
     let body: any = res.body;
     try { body = JSON.parse(res.body); } catch { /* keep text */ }
     if (res.status >= 400) {
-        const why = typeof body === "object" && body?.message ? String(body.message) : `HTTP ${res.status}`;
-        throw new ExecError(`Resend rejected the email: ${why}`, { status: res.status });
+        const why = res.status === 403 && /only send testing emails/i.test(body?.message ?? "")
+            ? "You can only send testing emails to your own address" : `HTTP ${res.status}`;
+        throw httpFailure(res.status, "POST", `Resend rejected the email: ${why}`);
     }
     return { output: { sent: true, id: body?.id, to, subject }, note: `Emailed ${to.join(", ")} via Resend` };
 }

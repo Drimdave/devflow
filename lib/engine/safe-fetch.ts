@@ -114,6 +114,7 @@ export interface SafeFetchOptions {
     timeoutMs?: number;
     maxBytes?: number;
     maxRedirects?: number;
+    onRedirect?: () => void;
 }
 
 export interface SafeFetchResult {
@@ -177,6 +178,9 @@ function once(url: URL, opts: Required<Pick<SafeFetchOptions, "method" | "timeou
                 res.on("error", (e) => (truncated ? done() : reject(e)));
             }
         );
+        // Socket inactivity alone does not bound DNS or a slowly streaming response.
+        const deadlineTimer = setTimeout(() => req.destroy(new Error("Request timed out")), opts.timeoutMs);
+        req.once("close", () => clearTimeout(deadlineTimer));
         req.on("timeout", () => req.destroy(new Error(`Timed out after ${Math.round(opts.timeoutMs / 1000)}s`)));
         req.on("error", reject);
         if (opts.body) req.write(opts.body);
@@ -192,16 +196,20 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions = {}):
     const headers: Record<string, string> = { "user-agent": "DevFlow/0.1 (+workflow automation)", accept: "*/*", ...lowerKeys(options.headers) };
     if (options.body && !headers["content-length"]) headers["content-length"] = String(Buffer.byteLength(options.body));
 
+    const deadline = Date.now() + (options.timeoutMs ?? 10_000);
     let url = assertAllowedUrl(rawUrl);
     let currentMethod = method;
     let body = options.body;
 
     for (let hop = 0; hop <= maxRedirects; hop++) {
+        const timeoutMs = deadline - Date.now();
+        if (timeoutMs <= 0) throw new Error("Request timed out");
+        if (hop > 0) options.onRedirect?.();
         const res = await once(url, {
             method: currentMethod,
             headers,
             body,
-            timeoutMs: options.timeoutMs ?? 10_000,
+            timeoutMs,
             maxBytes: options.maxBytes ?? 256 * 1024,
         });
         if (res.status >= 300 && res.status < 400 && res.location) {

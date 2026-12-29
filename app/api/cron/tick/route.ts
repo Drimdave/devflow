@@ -72,7 +72,7 @@ async function tick(req: Request) {
                 emailGate: () => emailGate(wf.user_id),
             }),
             saveRun,
-            log: (message, err) => console.error(`${message}:`, err),
+            log: message => console.error(message),
         });
         if (outcome === "ran") ran++; else lost++;
     }
