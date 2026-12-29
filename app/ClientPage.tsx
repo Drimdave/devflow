@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspace } from "@/components/AccountBoundary";
+import { preferenceKey } from "@/lib/account";
 import { observeRun } from "@/lib/run-stream";
 import type { RunStatus } from "@/lib/engine/types";
 import type { NodeRunStatus, NodeRunResult } from "@/lib/run-types";
@@ -30,6 +32,9 @@ type WorkflowData = {
 };
 
 export default function Home({ initialSlug }: { initialSlug?: string[] }) {
+  const { request, owner, signingOut } = useWorkspace();
+  const autosaveKey = preferenceKey(owner, "autosave");
+  const libraryKey = preferenceKey(owner, "library-collapsed");
 
   const initIsHome = !initialSlug || initialSlug[0] === "home" || initialSlug.length === 0;
   const initIsWorkflows = initialSlug && initialSlug[0] === "workflows";
@@ -57,17 +62,17 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   // Below the lg breakpoint the left panel is a slide-over sheet instead of a fixed column
   const [panelOpen, setPanelOpen] = useState(false);
-  // On desktop the library can be collapsed to give the canvas more room (remembered per browser)
+  // On desktop the library can be collapsed to give the canvas more room (remembered per account)
   const [libraryCollapsed, setLibraryCollapsed] = useState(false);
   useEffect(() => {
     try {
-      if (localStorage.getItem("devflow-library-collapsed") === "1") setLibraryCollapsed(true);
+      if (localStorage.getItem(libraryKey) === "1") setLibraryCollapsed(true);
     } catch { /* storage unavailable */ }
-  }, []);
+  }, [libraryKey]);
   const setCollapsedPersist = useCallback((collapsed: boolean) => {
     setLibraryCollapsed(collapsed);
-    try { localStorage.setItem("devflow-library-collapsed", collapsed ? "1" : "0"); } catch { /* ignore */ }
-  }, []);
+    try { localStorage.setItem(libraryKey, collapsed ? "1" : "0"); } catch { /* ignore */ }
+  }, [libraryKey]);
   // One button, two behaviours: a slide-over sheet below lg, collapse/expand from lg up
   const handleTogglePanel = useCallback(() => {
     if (window.matchMedia("(min-width: 1024px)").matches) setCollapsedPersist(!libraryCollapsed);
@@ -100,14 +105,14 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
   const [autosave, setAutosave] = useState(false);
   const isSavingRef = useRef(false);
   useEffect(() => {
-    try { if (localStorage.getItem("devflow-autosave") === "1") setAutosave(true); } catch { /* storage unavailable */ }
-  }, []);
+    try { if (localStorage.getItem(autosaveKey) === "1") setAutosave(true); } catch { /* storage unavailable */ }
+  }, [autosaveKey]);
   const toggleAutosave = useCallback(() => {
     setAutosave((on) => {
-      try { localStorage.setItem("devflow-autosave", on ? "0" : "1"); } catch { /* ignore */ }
+      try { localStorage.setItem(autosaveKey, on ? "0" : "1"); } catch { /* ignore */ }
       return !on;
     });
-  }, []);
+  }, [autosaveKey]);
 
   /** Forget the last run entirely: logs, node badges and per-node results belong to one graph only. */
   const resetExecution = useCallback(() => {
@@ -177,14 +182,14 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
       if (savedWorkflowId) {
         // Update existing, but only if nobody saved a newer version meanwhile
         const base = overwriteVersion ?? savedVersion;
-        res = await fetch(`/api/workflows/${savedWorkflowId}`, {
+        res = await request(`/api/workflows/${savedWorkflowId}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ ...payload, ...(base !== null && base !== undefined ? { base_version: base } : {}) }),
         });
       } else {
         // Create new
-        res = await fetch("/api/workflows", {
+        res = await request("/api/workflows", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
@@ -218,7 +223,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
       isSavingRef.current = false;
       setIsSaving(false);
     }
-  }, [workflowName, workflowData, savedWorkflowId, savedVersion]);
+  }, [request, workflowName, workflowData, savedWorkflowId, savedVersion]);
 
   // ── Load a saved workflow from the database ──
   const loadWorkflowNow = useCallback(async (id: string, force = false) => {
@@ -240,7 +245,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
     };
 
     try {
-      const res = await fetch(`/api/workflows/${id}`);
+      const res = await request(`/api/workflows/${id}`);
       if (!res.ok) {
         fail(res.status === 404 ? "notfound" : "failed");
         return;
@@ -295,7 +300,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
       console.error("Load failed:", error);
       fail("failed");
     }
-  }, [savedWorkflowId, loadError, resetExecution]);
+  }, [request, savedWorkflowId, loadError, resetExecution]);
 
   // Initial load if ID exists in URL slug
   const initialLoadStartedRef = useRef(false);
@@ -389,6 +394,11 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
   const handleNewWorkflow = useCallback(() => guard(newWorkflowNow), [guard, newWorkflowNow]);
   const handleUseTemplateId = useCallback((id: string) => guard(() => loadTemplateNow(id)), [guard, loadTemplateNow]);
 
+  useEffect(() => () => {
+    runTokenRef.current++;
+    runAbortRef.current?.abort();
+  }, []);
+
   // Closing or reloading the tab with unsaved work shows the browser's own warning
   useEffect(() => {
     if (!hasUnsavedChanges) return;
@@ -403,10 +413,10 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
 
   // Opt-in autosave: only for workflows that already exist (it never creates new ones) and never mid-run or mid-generation
   useEffect(() => {
-    if (!autosave || !savedWorkflowId || !hasUnsavedChanges || isGenerating || executionStatus === "running" || conflict || leavePrompt || loadError) return;
+    if (signingOut || !autosave || !savedWorkflowId || !hasUnsavedChanges || isGenerating || executionStatus === "running" || conflict || leavePrompt || loadError) return;
     const t = setTimeout(() => { handleSave({ silent: true }); }, 3000);
     return () => clearTimeout(t);
-  }, [autosave, savedWorkflowId, hasUnsavedChanges, editTick, isGenerating, executionStatus, conflict, leavePrompt, loadError, handleSave]);
+  }, [signingOut, autosave, savedWorkflowId, hasUnsavedChanges, editTick, isGenerating, executionStatus, conflict, leavePrompt, loadError, handleSave]);
 
   // Dialog actions
   const leaveKeep = () => { if (!leaveSaving) setLeavePrompt(null); };
@@ -468,7 +478,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
     const next = !isLive;
     setIsLive(next); // optimistic
     try {
-      const res = await fetch(`/api/workflows/${savedWorkflowId}`, {
+      const res = await request(`/api/workflows/${savedWorkflowId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ is_active: next }),
@@ -480,7 +490,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
       setIsLive(!next);
       showToast("Couldn't change that. Try again.", "error");
     }
-  }, [savedWorkflowId, isLive]);
+  }, [request, savedWorkflowId, isLive]);
 
   // ── Rename workflow ──
   const handleNameChange = useCallback(async (newName: string) => {
@@ -488,7 +498,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
     // If already saved, persist the name change (against the version we know, so it can't clobber a newer copy)
     if (savedWorkflowId) {
       try {
-        const res = await fetch(`/api/workflows/${savedWorkflowId}`, {
+        const res = await request(`/api/workflows/${savedWorkflowId}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ name: newName, ...(savedVersion !== null ? { base_version: savedVersion } : {}) }),
@@ -507,7 +517,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
         showToast("Failed to rename", "error");
       }
     }
-  }, [savedWorkflowId, savedVersion]);
+  }, [request, savedWorkflowId, savedVersion]);
 
   // ── Share workflow (copy JSON to clipboard) ──
   const handleShare = useCallback(() => {
@@ -547,7 +557,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
       return;
     }
     try {
-      const res = await fetch("/api/workflows", {
+      const res = await request("/api/workflows", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -562,7 +572,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
     } catch {
       showToast("Failed to duplicate workflow", "error");
     }
-  }, [workflowName]);
+  }, [request, workflowName]);
 
   // ── Delete current workflow from header ··· menu ──
   const handleDeleteWorkflow = useCallback(async () => {
@@ -571,7 +581,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
       return;
     }
     try {
-      const res = await fetch(`/api/workflows/${savedWorkflowId}`, { method: "DELETE" });
+      const res = await request(`/api/workflows/${savedWorkflowId}`, { method: "DELETE" });
       if (!res.ok) throw new Error();
       resetExecution();
       setWorkflowData({ nodes: [], edges: [] });
@@ -586,7 +596,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
     } catch {
       showToast("Failed to delete workflow", "error");
     }
-  }, [savedWorkflowId]);
+  }, [request, resetExecution, savedWorkflowId]);
 
   // ── Run Workflow ──
   const handleRunWorkflow = useCallback(async (nodeIdOrEvent?: string | React.MouseEvent | Event) => {
@@ -620,7 +630,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
     setNodeExecutionStates(initialNodeStates);
 
     try {
-      const outcome = await observeRun(() => fetch("/api/execute", {
+      const outcome = await observeRun(() => request("/api/execute", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
@@ -661,7 +671,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
         runAbortRef.current = null;
       }
     }
-  }, [savedWorkflowId]);
+  }, [request, savedWorkflowId]);
 
   // Listen for 'run-single-node' events from node dropdown menu
   useEffect(() => {

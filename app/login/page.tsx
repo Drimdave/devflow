@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { authClient, signIn, signUp } from "@/lib/auth-client";
-import { useRouter } from "next/navigation";
+import { announceSessionChange } from "@/lib/account";
 import { Loader2, ArrowRight, MailCheck } from "lucide-react";
 import { showToast } from "@/components/ui/Toast";
 import { Logo } from "@/components/ui/logo";
@@ -24,7 +24,6 @@ export default function LoginPage() {
     const [name, setName] = useState("");
     const [error, setError] = useState<string | null>(null);
     const [emailEnabled, setEmailEnabled] = useState(false);
-    const router = useRouter();
 
     // Forgot-password and email checks only exist when this server can actually send email
     useEffect(() => {
@@ -53,7 +52,7 @@ export default function LoginPage() {
         try {
             if (mode === "signin") {
                 await signIn.email({ email, password }, {
-                    onSuccess: () => { showToast("Signed in successfully", "success"); router.push("/"); },
+                    onSuccess: () => { announceSessionChange(); window.location.replace("/"); },
                     onError: (ctx) => setError(explain(ctx.error, "Couldn't sign you in.")),
                 });
             } else if (mode === "signup") {
@@ -61,8 +60,8 @@ export default function LoginPage() {
                     onSuccess: (ctx) => {
                         // With email checks on there's no session yet: the person has to confirm their address first
                         if (!ctx.data?.token) { switchMode("check-verify"); return; }
-                        showToast("Account created", "success");
-                        router.push("/");
+                        announceSessionChange();
+                        window.location.replace("/");
                     },
                     onError: (ctx) => setError(explain(ctx.error, "Couldn't create your account.")),
                 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { useWorkspace } from "@/components/AccountBoundary";
 import { useState, useEffect, useRef, forwardRef, useImperativeHandle } from "react";
 import { ArrowUp, Sparkles, X, Maximize2, Minimize2, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -35,6 +36,7 @@ export interface ChatPanelHandle {
 }
 
 const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function ChatPanel({ getCurrentWorkflow, onWorkflowGenerated, onGenerationStart, onGenerationEnd, canvasIsDirty, resetKey, pendingPrompt, onPendingPromptConsumed }, ref) {
+    const { request } = useWorkspace();
     const [isOpen, setIsOpen] = useState(true);
     const [isExpanded, setIsExpanded] = useState(false);
     const initialMessage: Message = {
@@ -123,7 +125,7 @@ const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function ChatPanel
             const latestWorkflow = getCurrentWorkflow ? getCurrentWorkflow() : null;
             const hasExistingWorkflow = !startingFresh && latestWorkflow && latestWorkflow.nodes.length > 0;
             const snapshot = JSON.stringify(latestWorkflow ?? null);
-            const response = await fetch("/api/chat", {
+            const response = await request("/api/chat", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({

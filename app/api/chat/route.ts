@@ -1,7 +1,7 @@
 import { Clarification, EmptyOutput } from "@/lib/ai/generate";
 import { fromCanvas, InvalidGraph } from "@/lib/ai/graph";
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
+import { workspaceSession } from "@/lib/workspace-session";
 import { headers } from "next/headers";
 import { httpReview } from "@/lib/ai/http-review";
 import { generateWorkflowJSON } from "@/lib/workflow-ai";
@@ -17,7 +17,7 @@ const MAX_CONTEXT_NODES = 200;
 export async function POST(request: NextRequest) {
     try {
         const reqHeaders = await headers();
-        const session = await auth.api.getSession({ headers: reqHeaders });
+        const session = await workspaceSession(reqHeaders);
         if (!session) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }

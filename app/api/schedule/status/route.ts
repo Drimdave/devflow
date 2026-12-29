@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { sql } from "@/lib/db";
-import { auth } from "@/lib/auth";
+import { workspaceSession } from "@/lib/workspace-session";
 import { schedulerHealth } from "@/lib/schedule-health";
 
 export const dynamic = "force-dynamic";
@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 
 // GET /api/schedule/status: is anything actually triggering scheduled workflows on this server?
 export async function GET() {
-    const session = await auth.api.getSession({ headers: await headers() });
+    const session = await workspaceSession(await headers());
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     const configured = !!process.env.CRON_SECRET?.trim();

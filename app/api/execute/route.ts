@@ -1,7 +1,7 @@
 import { recordHistory } from "@/lib/run-history";
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
-import { auth } from "@/lib/auth";
+import { workspaceSession } from "@/lib/workspace-session";
 import { sql } from "@/lib/db";
 import { loadSecrets } from "@/lib/credentials";
 import { emailGate } from "@/lib/email-quota";
@@ -17,7 +17,7 @@ export const maxDuration = 60;
 const MAX_BODY_BYTES = 1_000_000;
 
 export async function POST(req: Request) {
-    const session = await auth.api.getSession({ headers: await headers() });
+    const session = await workspaceSession(await headers());
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     const limit = await rateLimit(`run:${session.user.id}`, 30, 60_000);

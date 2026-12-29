@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspace } from "@/components/AccountBoundary";
+import { preferenceKey } from "@/lib/account";
 import { cn } from "@/lib/utils";
 import { useState, useEffect, useMemo } from "react";
 import {
@@ -154,9 +156,10 @@ const FILTERS: { value: "all" | NodeKind; label: string }[] = [
     { value: "logic", label: "Logic" },
     { value: "data", label: "Data" },
 ];
-const RECENT_KEY = "devflow-recent-nodes";
 
 function NodeLibraryPanel({ onNodeAdded }: { onNodeAdded?: () => void }) {
+    const { owner } = useWorkspace();
+    const recentKey = preferenceKey(owner, "recent-nodes");
     const [searchQuery, setSearchQuery] = useState("");
     const [filter, setFilter] = useState<"all" | NodeKind>("all");
     const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -164,16 +167,16 @@ function NodeLibraryPanel({ onNodeAdded }: { onNodeAdded?: () => void }) {
 
     useEffect(() => {
         try {
-            const saved = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
+            const saved = JSON.parse(localStorage.getItem(recentKey) || "[]");
             // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists after mount, so this can't be a lazy initial state
             if (Array.isArray(saved)) setRecent(saved.filter((x) => typeof x === "string").slice(0, 4));
         } catch { /* storage unavailable */ }
-    }, []);
+    }, [recentKey]);
 
     const remember = (name: string) => {
         setRecent((prev) => {
             const next = [name, ...prev.filter((n) => n !== name)].slice(0, 4);
-            try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+            try { localStorage.setItem(recentKey, JSON.stringify(next)); } catch { /* ignore */ }
             return next;
         });
     };

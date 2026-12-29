@@ -1,5 +1,6 @@
 "use client";
 
+import { useWorkspace } from "@/components/AccountBoundary";
 import type { RunStatus } from "@/lib/engine/types";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
@@ -61,17 +62,18 @@ function StatusPill({ status }: { status: RunRow["status"] }) {
 }
 
 function Steps({ runId }: { runId: string }) {
+    const { request } = useWorkspace();
     const [steps, setSteps] = useState<NodeRunResult[] | null>(null);
     const [error, setError] = useState(false);
 
     useEffect(() => {
         let live = true;
-        fetch(`/api/runs/${runId}`)
+        request(`/api/runs/${runId}`)
             .then((r) => (r.ok ? r.json() : Promise.reject()))
             .then((d: { run: RunDetail }) => live && setSteps(d.run.steps_json ?? []))
             .catch(() => live && setError(true));
         return () => { live = false; };
-    }, [runId]);
+    }, [request, runId]);
 
     if (error) return <p className="px-1 py-3 text-sm text-destructive">Couldn&apos;t load this run&apos;s steps.</p>;
     if (!steps) return <div className="flex items-center gap-2 px-1 py-4 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading steps…</div>;
@@ -112,6 +114,7 @@ interface RunsPageProps {
 }
 
 export default function RunsPage({ onOpenWorkflow, onBrowseWorkflows }: RunsPageProps) {
+    const { request } = useWorkspace();
     const [runs, setRuns] = useState<RunRow[] | null>(null);
     const [error, setError] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
@@ -125,7 +128,7 @@ export default function RunsPage({ onOpenWorkflow, onBrowseWorkflows }: RunsPage
         setRefreshing(true);
         setError(false);
         try {
-            const r = await fetch("/api/runs?limit=100");
+            const r = await request("/api/runs?limit=100");
             if (!r.ok) throw new Error();
             setRuns((await r.json()).runs);
         } catch {
@@ -133,7 +136,7 @@ export default function RunsPage({ onOpenWorkflow, onBrowseWorkflows }: RunsPage
         } finally {
             setRefreshing(false);
         }
-    }, []);
+    }, [request]);
 
     useEffect(() => { load(); }, [load]);
 
@@ -152,7 +155,7 @@ export default function RunsPage({ onOpenWorkflow, onBrowseWorkflows }: RunsPage
     const clearHistory = async () => {
         setClearBusy(true);
         try {
-            const res = await fetch(`/api/runs${workflow === "all" ? "" : `?workflowId=${workflow}`}`, { method: "DELETE" });
+            const res = await request(`/api/runs${workflow === "all" ? "" : `?workflowId=${workflow}`}`, { method: "DELETE" });
             if (!res.ok) throw new Error();
             const { deleted } = await res.json();
             showToast(`Deleted ${deleted} run${deleted === 1 ? "" : "s"}`, "success");

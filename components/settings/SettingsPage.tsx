@@ -1,5 +1,6 @@
 "use client";
 
+import { useWorkspace } from "@/components/AccountBoundary";
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { Check, Download, Loader2, LogOut, Monitor, Moon, Sun, type LucideIcon } from "lucide-react";
@@ -8,7 +9,7 @@ import { showToast } from "@/components/ui/Toast";
 import PasswordField from "@/components/auth/PasswordField";
 import { checkPassword } from "@/lib/password-policy";
 import CredentialsSection from "@/components/settings/CredentialsSection";
-import { authClient, signOut, useSession } from "@/lib/auth-client";
+import { authClient, useSession } from "@/lib/auth-client";
 
 type ThemeOption = "light" | "dark" | "system";
 
@@ -63,6 +64,7 @@ function ThemePreview({ mode }: { mode: ThemeOption }) {
 }
 
 export default function SettingsPage() {
+    const { request, logout, signingOut } = useWorkspace();
     const { data: session, isPending } = useSession();
 
     // ── Profile ──
@@ -108,7 +110,7 @@ export default function SettingsPage() {
     const exportAll = async () => {
         setExporting(true);
         try {
-            const res = await fetch("/api/workflows?full=1");
+            const res = await request("/api/workflows?full=1");
             if (!res.ok) throw new Error();
             const { workflows } = await res.json();
             const payload = {
@@ -163,24 +165,16 @@ export default function SettingsPage() {
         showToast("Password changed. Other devices were signed out.", "success");
     };
 
-    const [signingOut, setSigningOut] = useState(false);
-    const handleSignOut = async () => {
-        setSigningOut(true);
-        await signOut();
-        // Full navigation to the public home page (also clears all in-memory app state)
-        window.location.assign("/");
-    };
-
     // ── About ──
     const [about, setAbout] = useState<{ aiModel: string; dbRegion: string | null } | null>(null);
     useEffect(() => {
         let cancelled = false;
-        fetch("/api/about")
+        request("/api/about")
             .then((r) => (r.ok ? r.json() : null))
             .then((d) => { if (!cancelled) setAbout(d); })
             .catch(() => { /* leave as loading dashes */ });
         return () => { cancelled = true; };
-    }, []);
+    }, [request]);
 
     const nameChanged = name.trim() !== "" && name.trim() !== (session?.user?.name ?? "");
 
@@ -288,7 +282,7 @@ export default function SettingsPage() {
                                 </button>
                                 <button
                                     type="button"
-                                    onClick={handleSignOut}
+                                    onClick={logout}
                                     disabled={signingOut}
                                     className="flex h-11 items-center gap-2 rounded-full border border-destructive/30 px-5 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-60"
                                 >

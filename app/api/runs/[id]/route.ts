@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { sql } from "@/lib/db";
-import { auth } from "@/lib/auth";
+import { workspaceSession } from "@/lib/workspace-session";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 // GET /api/runs/:id: one run with its step-by-step results (owner only)
 export async function GET(_req: Request, context: { params: Promise<{ id: string }> }) {
-    const session = await auth.api.getSession({ headers: await headers() });
+    const session = await workspaceSession(await headers());
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     const { id } = await context.params;

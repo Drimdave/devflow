@@ -1,5 +1,6 @@
 "use client";
 
+import { useWorkspace } from "@/components/AccountBoundary";
 import { useState, useEffect, useMemo } from "react";
 import { motion } from "framer-motion";
 import { Sparkles, ArrowUp, ArrowUpRight, Plus, MessageSquareText, MousePointerClick, Play } from "lucide-react";
@@ -66,6 +67,7 @@ interface HomeDashboardProps {
 }
 
 export default function HomeDashboard({ onLoadWorkflow, onNewWorkflow, onUseTemplate, onUseTemplateId, onViewAllTemplates, refreshKey }: HomeDashboardProps) {
+    const { request } = useWorkspace();
     const [workflows, setWorkflows] = useState<SavedWorkflow[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [prompt, setPrompt] = useState("");
@@ -77,7 +79,7 @@ export default function HomeDashboard({ onLoadWorkflow, onNewWorkflow, onUseTemp
         (async () => {
             setIsLoading(true);
             try {
-                const res = await fetch("/api/workflows");
+                const res = await request("/api/workflows");
                 if (res.ok && !cancelled) {
                     const data = await res.json();
                     setWorkflows(data.workflows || []);
@@ -89,7 +91,7 @@ export default function HomeDashboard({ onLoadWorkflow, onNewWorkflow, onUseTemp
             }
         })();
         return () => { cancelled = true; };
-    }, [refreshKey]);
+    }, [request, refreshKey]);
 
     const totalNodes = useMemo(
         () => workflows.reduce((sum, w) => sum + (w.node_count ?? (Array.isArray(w.nodes_json) ? w.nodes_json.length : 0)), 0),

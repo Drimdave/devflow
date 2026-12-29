@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { sql } from "@/lib/db";
-import { auth } from "@/lib/auth";
+import { workspaceSession } from "@/lib/workspace-session";
 import { rateLimit } from "@/lib/limits";
 import { UUID_RE } from "@/lib/validate";
 
@@ -10,7 +10,7 @@ export const runtime = "nodejs";
 
 // GET /api/runs?workflowId=&status=&limit=: the signed-in user's recent runs (no step payloads)
 export async function GET(req: Request) {
-    const session = await auth.api.getSession({ headers: await headers() });
+    const session = await workspaceSession(await headers());
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     const url = new URL(req.url);
@@ -39,7 +39,7 @@ export async function GET(req: Request) {
 
 // DELETE /api/runs[?workflowId=]: clear the signed-in user's run history (all of it, or one workflow's)
 export async function DELETE(req: Request) {
-    const session = await auth.api.getSession({ headers: await headers() });
+    const session = await workspaceSession(await headers());
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     if (!(await rateLimit(`runs-clear:${session.user.id}`, 10, 60_000)).ok) return NextResponse.json({ error: "Too many requests" }, { status: 429 });
 
