@@ -118,3 +118,9 @@ test("discard raw history diagnostics from incoming events",async()=>{
     const result=await read(frame("workflow-complete",{status:"success",historySaved:false,historyWarning:"raw SQL"}));
     assert.equal(result?.warning,HISTORY_WARNING);
 });
+
+for (const status of ["simulated", "partial"] as const) {
+    test(`stream preserves ${status} as a distinct final outcome`, async () => {
+        assert.equal((await read(done(status)))?.status, status);
+    });
+}

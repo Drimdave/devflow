@@ -1,17 +1,11 @@
+import { kindOf } from "./engine/capabilities";
 // Browser-only graph helpers. Never import the server HTTP executor into the editor.
 export type Config = Record<string, unknown>;
 type Wire = { source: string; target: string; sourceHandle?: string | null; label?: unknown };
 export type CanvasStep = { id: string; data: { type?: unknown; label?: unknown; config?: unknown } };
 export const methods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
 export function isRequest(type: unknown, config: Config = {}) {
-    return (
-        type === "action" &&
-        (String(config.provider).toLowerCase() === "http" ||
-            ("url" in config &&
-                !/^(slack|discord|teams|resend|email|postgres|neon|database)$/i.test(
-                    String(config.provider),
-                )))
-    );
+    return type === "action" && kindOf({ id: "", type, label: "", config }) === "http";
 }
 export const canRetry = (method: string) => method === "GET" || method === "HEAD";
 export function methodOf(c: Config) {

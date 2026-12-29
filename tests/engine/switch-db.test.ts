@@ -29,7 +29,7 @@ test("switch routes to the matching case, else default", async () => {
     ];
     const hit = async (value: string) => {
         const r = await runWorkflow(nodes(value), edges);
-        assert.equal(r.status, "success");
+        assert.equal(r.status, "simulated");
         return ["u", "n", "l", "d"].filter((id) => status(r, id) === "simulated");
     };
     assert.deepEqual(await hit("urgent"), ["u"]);
@@ -95,11 +95,11 @@ test("hostile input stays a parameter", async () => {
     } finally { m.restore(); }
 });
 
-test("without a connection it is simulated", async () => {
+test("an explicit missing connection fails before querying", async () => {
     const m = mockDb();
     try {
         const r = await run({ query: "SELECT 1" }, {});
-        assert.equal(r.steps[1].status, "simulated");
+        assert.equal(r.failure?.code, "MISSING_CREDENTIAL");
         assert.equal(m.calls.length, 0);
     } finally { m.restore(); }
 });

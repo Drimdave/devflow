@@ -1,5 +1,5 @@
 import { ConditionError, evaluateCondition } from "./condition";
-import { SWITCH_DEFAULT, isSwitchNode, switchCases } from "./switch";
+import { SWITCH_DEFAULT, switchCases } from "./switch";
 import { makeRedactor } from "./redact";
 import { chargeHttp, requestTimeout, requestWithRetries, transportFailure } from "./retry";
 import { safeFetch } from "./safe-fetch";
@@ -9,36 +9,13 @@ import type { EngineNode, ExecResult, RunContext } from "./types";
 import { ExecError, httpFailure } from "./errors";
 export { ExecError } from "./errors";
 
-export type NodeExecKind = "trigger" | "delay" | "condition" | "http" | "llm" | "chat" | "email" | "switch" | "database" | "transform" | "simulated";
+import { kindOf, setting, sampleTrigger, type NodeExecKind } from "./capabilities";
+export { kindOf, setting, type NodeExecKind } from "./capabilities";
 
 /** Outbound HTTP goes through here so tests can stand in for the network. */
 export const httpClient = { fetch: safeFetch };
 
-/** Read a setting from the node's config, or from config.parameters (the shape the AI generates). */
-export function setting(node: EngineNode, key: string): any {
-    const c = node.config ?? {};
-    return c[key] ?? (c.parameters && typeof c.parameters === "object" ? c.parameters[key] : undefined);
-}
-
 const text = (v: unknown) => (typeof v === "string" ? v : v === undefined || v === null ? "" : JSON.stringify(v));
-
-/** Decide which real behaviour (if any) a node has, from its type, provider, label and settings. */
-export function kindOf(node: EngineNode): NodeExecKind {
-    const provider = text(node.config?.provider ?? node.config?.platform).toLowerCase();
-    const label = node.label.toLowerCase();
-    const both = `${provider} ${label}`;
-
-    if (node.type === "trigger") return "trigger";
-    if (/\b(delay|wait|sleep)\b/.test(both) && (node.type === "logic" || setting(node, "duration_ms") !== undefined || setting(node, "duration") !== undefined)) return "delay";
-    if (node.type === "logic") return isSwitchNode(node.label, node.config) ? "switch" : "condition";
-    if (/slack|discord|teams/.test(provider)) return "chat";
-    if (/^(resend|email|smtp|sendgrid|mailgun|ses|postmark)$/.test(provider) || /^(send )?e-?mails?\b/.test(label)) return "email";
-    if (/^(postgres|postgresql|pg|neon|database|sql|mysql|mongo|mongodb|supabase)$/.test(provider) || /\b(database|sql)\b/.test(label)) return "database";
-    if (setting(node, "url") !== undefined) return "http";
-    if (/^(openai|ai|llm|anthropic|groq)$/.test(provider) || /\b(ai prompt|summari[sz]e|classif|generate|draft)\b|with ai\b/.test(label)) return "llm";
-    if (/\b(json|transform|set|map|reshape)\b/.test(both)) return "transform";
-    return "simulated";
-}
 
 const vars = (ctx: RunContext): Record<string, unknown> => ({ ...ctx.outputs, input: ctx.input, secrets: ctx.secrets });
 /** Same, without credentials: AI prompts must never see them. */
@@ -67,23 +44,12 @@ const mentionsSecret = (v: unknown) => /\{\{\s*secrets\./.test(JSON.stringify(v 
 function checkSecretRefs(node: EngineNode, kind: NodeExecKind, ctx: RunContext) {
     let json: string;
     try {
-        // A missing email API key isn't an error: the node reports itself as simulated instead
-        const cfg: Record<string, unknown> = { ...(node.config ?? {}) };
-        if (kind === "database") {
-            delete cfg.connection;
-            delete cfg.connectionString;
-        }
-        if (kind === "email") {
-            delete cfg.apiKey;
-            delete cfg.api_key;
-            if (cfg.parameters && typeof cfg.parameters === "object") cfg.parameters = { ...(cfg.parameters as object), apiKey: undefined, api_key: undefined };
-        }
-        json = JSON.stringify(cfg);
-    } catch { return; }
+        json = JSON.stringify(node.config ?? {});
+    } catch { throw new ExecError("Invalid node configuration"); }
     for (const m of json.matchAll(SECRET_REF)) {
         if (kind === "llm") throw new ExecError("Saved credentials can't be used in AI prompts");
         if (!SECRET_SINKS.includes(kind)) throw new ExecError("Saved credentials can only be used in HTTP request, message, email and database nodes");
-        if (!(m[1] in ctx.secrets)) throw new ExecError(`Credential ${m[1]} isn't saved. Add it in Settings → Credentials.`, undefined, "MISSING_CREDENTIAL");
+        if (!Object.prototype.hasOwnProperty.call(ctx.secrets, m[1]) || !ctx.secrets[m[1]]?.trim()) throw new ExecError(`Credential ${m[1]} isn't saved. Add it in Settings → Credentials.`, undefined, "MISSING_CREDENTIAL");
     }
 }
 
@@ -315,6 +281,7 @@ async function runLlm(node: EngineNode, ctx: RunContext): Promise<ExecResult> {
     const redact = makeRedactor(ctx.secrets);
     const prompt = redact.str(referencesData || !prevJson ? basePrompt : `${basePrompt}\n\nInput data:\n${prevJson}`);
 
+    if (!process.env.GROQ_API_KEY?.trim()) throw new ExecError("AI is unavailable. The server needs a Groq API key.");
     const { groq, GROQ_MODEL } = await import("../workflow-ai"); // lazy: needs GROQ_API_KEY only when an AI node actually runs
     const models = [text(setting(node, "model")) || GROQ_MODEL, "openai/gpt-oss-20b"].filter((m, i, a) => m && a.indexOf(m) === i);
     let lastErr: unknown;
@@ -469,7 +436,12 @@ export async function executeNode(node: EngineNode, ctx: RunContext): Promise<Ex
     const kind = kindOf(node);
     checkSecretRefs(node, kind, ctx);
     switch (kind) {
-        case "trigger": return runTrigger(node, ctx);
+        case "trigger": {
+            const result = await runTrigger(node, ctx);
+            return sampleTrigger(node)
+                ? { ...result, status: "simulated", note: "Sample replay only. No live event was received." }
+                : result;
+        }
         case "delay": return runDelay(node, ctx);
         case "condition": return runCondition(node, ctx);
         case "http": return runHttp(node, ctx);

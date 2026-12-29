@@ -51,7 +51,7 @@ export interface StepResult {
     durationMs: number;
 }
 
-export type RunStatus = "success" | "recovered" | "failed";
+export type RunStatus = "simulated" | "partial" | "success" | "recovered" | "failed";
 
 export interface RunSummary {
     status: RunStatus;

@@ -28,6 +28,8 @@ function StatusPill({ status }: { status: ExecutionConsoleProps["status"] }) {
         running: { label: "Running", cls: "bg-volt text-volt-foreground", icon: <Loader2 className="h-3 w-3 animate-spin" /> },
         success: { label: "Success", cls: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400", icon: <CheckCircle2 className="h-3 w-3" /> },
         uncertain: { label: "Outcome unknown", cls: "bg-amber-500/15 text-amber-800 dark:text-amber-300", icon: null },
+        simulated: { label: "Simulated", cls: "bg-amber-500/15 text-amber-800 dark:text-amber-300", icon: null },
+        partial: { label: "Partially simulated", cls: "bg-amber-500/15 text-amber-800 dark:text-amber-300", icon: null },
         recovered: { label: "Completed with handled errors", cls: "bg-amber-500/15 text-amber-800 dark:text-amber-300", icon: null },
         failed: { label: "Failed", cls: "bg-destructive/10 text-destructive", icon: <XCircle className="h-3 w-3" /> },
     }[status];

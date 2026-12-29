@@ -17,7 +17,7 @@ function toolsOf(t: Template): string[] {
 }
 
 function prettyTool(p: string) {
-    const map: Record<string, string> = { openai: "OpenAI", sheets: "Google Sheets", http: "HTTP", rss: "RSS", json: "JSON", mongo: "MongoDB", postgres: "PostgreSQL", github: "GitHub", wordpress: "WordPress" };
+    const map: Record<string, string> = { openai: "Groq", sheets: "Google Sheets", http: "HTTP", rss: "RSS", json: "JSON", mongo: "MongoDB", postgres: "PostgreSQL", github: "GitHub", wordpress: "WordPress" };
     return map[p] ?? p.charAt(0).toUpperCase() + p.slice(1);
 }
 
@@ -80,7 +80,7 @@ export default function TemplateGallery({ onUseTemplate }: TemplateGalleryProps)
                         Start from a <span className="highlight-volt">proven</span> pattern
                     </h1>
                     <p className="mt-4 text-lg text-muted-foreground">
-                        Pick one, tweak it in the editor, and run it. Each template opens as the exact graph you see here.
+                        Check the setup details before running. Preview templates simulate every action.
                     </p>
                 </motion.header>
 
@@ -173,6 +173,7 @@ export default function TemplateGallery({ onUseTemplate }: TemplateGalleryProps)
                                             </span>
                                         </div>
                                         <p className="mt-1.5 line-clamp-2 flex-1 text-sm text-muted-foreground">{t.description}</p>
+                                    {t.setup && <p className="mt-2 text-xs text-muted-foreground">{t.setup}</p>}
                                         <div className="mt-4 flex items-center justify-between">
                                             <div className="flex items-center gap-1.5">
                                                 {tools.slice(0, 4).map((p) => <ToolDot key={p} provider={p} />)}
@@ -222,7 +223,7 @@ function PreviewBody({ template: t, onUse }: { template: Template; onUse: () => 
             <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-2 pt-5 sm:px-8">
                 <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">{t.category} · {t.graph.nodes.length} nodes</p>
                 <Dialog.Title className="mt-1 font-display text-2xl font-semibold tracking-tight">{t.name}</Dialog.Title>
-                <Dialog.Description className="mt-2 text-muted-foreground">{t.description}</Dialog.Description>
+                <Dialog.Description className="mt-2 text-muted-foreground">{t.description} {t.setup}</Dialog.Description>
 
                 {tools.length > 0 && (
                     <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -257,7 +258,7 @@ function PreviewBody({ template: t, onUse }: { template: Template; onUse: () => 
                                         <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs">
                                             {branches.map((b) => (
                                                 <span key={b.target} className={b.label === "true" ? "text-emerald-700" : "text-muted-foreground"}>
-                                                    <span className="font-semibold">{b.label === "true" ? "Yes" : "No"}</span> → {nameOf(b.target)}
+                                                    <span className="font-semibold">{b.label === "true" ? "Yes" : b.label === "false" ? "No" : b.label}</span> → {nameOf(b.target)}
                                                 </span>
                                             ))}
                                         </p>

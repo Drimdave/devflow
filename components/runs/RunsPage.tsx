@@ -49,6 +49,11 @@ function timeAgo(dateString: string): string {
 const duration = (ms: number) => (ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`);
 
 function StatusPill({ status }: { status: RunRow["status"] }) {
+    if (status === "simulated" || status === "partial") return (
+        <span className="rounded-full bg-amber-500/15 px-2 py-1 text-xs text-amber-800 dark:text-amber-300">
+            {status === "partial" ? "Partially simulated" : "Simulated"}
+        </span>
+    );
     if (status === "recovered") return (
         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-500 text-black" title="Completed with handled errors">
             <AlertCircle className="h-4 w-4" />
@@ -130,7 +135,10 @@ export default function RunsPage({ onOpenWorkflow, onBrowseWorkflows }: RunsPage
         try {
             const r = await request("/api/runs?limit=100");
             if (!r.ok) throw new Error();
-            setRuns((await r.json()).runs);
+            // Older runs recorded simulations as successful.
+            const rows: RunRow[] = (await r.json()).runs;
+            setRuns(rows.map(row => row.status === "success" && row.simulated_count > 0
+                ? { ...row, status: "simulated" as const } : row));
         } catch {
             setError(true);
         } finally {
@@ -186,8 +194,8 @@ export default function RunsPage({ onOpenWorkflow, onBrowseWorkflows }: RunsPage
 
                 {runs && runs.length > 0 && (
                     <div className="mb-5 flex flex-wrap items-center gap-3">
-                        <div className="flex items-center gap-1 rounded-full bg-muted p-1">
-                            {([["all", "All"], ["success", "Succeeded"], ["recovered", "Recovered"], ["failed", failedCount ? `Failed (${failedCount})` : "Failed"]] as const).map(([v, label]) => (
+                        <div className="flex flex-wrap items-center gap-1 rounded-2xl bg-muted p-1">
+                            {([["all", "All"], ["success", "Succeeded"], ["recovered", "Recovered"], ["simulated", "Simulated"], ["partial", "Partially simulated"], ["failed", failedCount ? `Failed (${failedCount})` : "Failed"]] as const).map(([v, label]) => (
                                 <button key={v} onClick={() => setStatus(v)} className={cn("h-8 rounded-full px-3.5 text-sm font-medium transition-colors", status === v ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}>
                                     {label}
                                 </button>

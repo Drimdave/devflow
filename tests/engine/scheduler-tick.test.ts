@@ -80,7 +80,7 @@ test("lost and history-unconfirmed results preserve separate counts and never re
         return "ran";
     }});
     assert.deepEqual(attempts,due);
-    assert.deepEqual(result,{ran:2,lost:1,skipped:0,historyUnconfirmed:{success:0,recovered:1,failed:0}});
+    assert.deepEqual(result,{ran:2,lost:1,skipped:0,historyUnconfirmed:{success:0,recovered:1,failed:0,simulated:0,partial:0}});
 });
 test("an unconfirmed claim never authorizes execution",async()=>{
     let calls=0;

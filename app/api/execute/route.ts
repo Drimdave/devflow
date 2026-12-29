@@ -69,6 +69,9 @@ export async function POST(req: Request) {
             }
 
             if (summary.status === "failed" && summary.error) send("error", { message: summary.error });
+            else if (summary.status === "simulated" || summary.status === "partial")
+                send("log", { type: "warning", message: summary.status === "partial"
+                    ? "Partially simulated. Check which steps ran before repeating." : "Simulated. No live action completed." });
             else if (summary.status === "recovered") send("log", { type: "warning", message: "Completed with handled errors" });
             else send("success", { message: `Run finished in ${(summary.durationMs / 1000).toFixed(1)}s` });
 

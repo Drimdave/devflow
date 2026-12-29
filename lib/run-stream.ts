@@ -7,7 +7,7 @@ type Progress =
     | { type: "start"; nodeId: string }
     | { type: "finish"; nodeId: string; status: NodeRunResult["status"]; result?: NodeRunResult };
 type Outcome = { status: RunStatus | "uncertain"; warning?: string; rejected?: boolean };
-const terminal = new Set(["success", "failed", "recovered"]);
+const terminal = new Set(["success", "failed", "recovered", "partial", "simulated"]);
 
 function parseFrame(frame: string, emit: (event: Progress) => void): Outcome | undefined {
     let type = "";

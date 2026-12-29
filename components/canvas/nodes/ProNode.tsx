@@ -1,5 +1,6 @@
 "use client";
 
+import { capability } from "@/lib/engine/capabilities";
 import { memo, useCallback, useEffect } from "react";
 import { isRequest, methodOf, canRetry } from "@/lib/http-editor";
 import { Handle, Position, useReactFlow, useUpdateNodeInternals, type Node, type NodeProps } from "@xyflow/react";
@@ -35,6 +36,7 @@ function ProNode({ data, id, selected }: NodeProps<Node<ProNodeData>>) {
     const { deleteElements } = useReactFlow();
     const updateNodeInternals = useUpdateNodeInternals();
     const switchOutputs = kindOfLogic(data) ? [...switchCases(data.config), SWITCH_DEFAULT] : null;
+    const readiness = capability({ id, type: data.type, label: data.label, config: data.config ?? {} });
     const http = isRequest(data.type,data.config);
     const split = http && data.config?.onFailure==="route";
     const method=methodOf(data.config??{});
@@ -105,6 +107,11 @@ function ProNode({ data, id, selected }: NodeProps<Node<ProNodeData>>) {
 
                 {/* Status / menu */}
                 <div className="flex shrink-0 items-center gap-1">
+                    {(!status || status === "idle") && readiness !== "supported" && (
+                        <span className="shrink-0 text-xs font-medium text-amber-800 dark:text-amber-300">
+                            {readiness === "setup" ? "Setup needed" : "Simulated"}
+                        </span>
+                    )}
                     {status === "running" && <Loader2 className="h-4 w-4 animate-spin text-foreground" />}
                     {status === "success" && (
                         <span className="flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-white">

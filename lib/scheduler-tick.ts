@@ -13,7 +13,7 @@ export async function processDue<T>(due: readonly T[], started: number, deps: {
     now?: () => number;
 }) {
     const now = deps.now ?? Date.now;
-    const historyUnconfirmed = { success: 0, recovered: 0, failed: 0 };
+    const historyUnconfirmed = { success: 0, recovered: 0, failed: 0, simulated: 0, partial: 0 };
     let ran = 0, skipped = 0, lost = 0;
     for (const row of due.slice(0, MAX_PER_TICK)) {
         const current = now();

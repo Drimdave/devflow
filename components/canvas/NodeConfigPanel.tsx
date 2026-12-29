@@ -1,3 +1,4 @@
+import { capability } from "@/lib/engine/capabilities";
 import { useWorkspace } from "@/components/AccountBoundary";
 import HttpSettings from "./HttpSettings";
 import { isRequest } from "@/lib/http-editor";
@@ -160,6 +161,9 @@ export default function NodeConfigPanel({ handler,choices,onHttpApply,node, resu
 
                 {isWebhookTrigger(node.data) && <WebhookUrl workflowId={workflowId} isLive={isLive} />}
 
+                {capability({ id: node.id, type: node.data.type, label: node.data.label, config }) === "simulated" && (
+                    <p className="mb-3 text-sm text-amber-800 dark:text-amber-300">Simulated step. No external action will run here.</p>
+                )}
                 {node.data.type === "trigger" && triggerKindOf({ label: node.data.label, config }) === "other" && (
                     <div className="space-y-1.5 border-t border-border/50 pt-4">
                         <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">How this starts</span>
@@ -193,7 +197,7 @@ export default function NodeConfigPanel({ handler,choices,onHttpApply,node, resu
                         </div>
                     ) : (
                         <div className="space-y-3">
-                            {Object.entries(config).map(([key, value]) => (
+                            {Object.entries(config).filter(([key]) => key !== "previewOnly").map(([key, value]) => (
                                 <div key={key} className="group relative">
                                     <div className="flex items-center justify-between mb-1">
                                         <label className="text-[11px] font-medium text-muted-foreground capitalize">

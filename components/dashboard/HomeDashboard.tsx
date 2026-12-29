@@ -299,6 +299,7 @@ export default function HomeDashboard({ onLoadWorkflow, onNewWorkflow, onUseTemp
                                         </span>
                                     </div>
                                     <p className="mt-1 line-clamp-2 flex-1 text-sm text-muted-foreground">{t.description}</p>
+                                    {t.setup && <p className="mt-2 text-xs text-muted-foreground">{t.setup}</p>}
                                     <p className="mt-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{t.category} · {t.graph.nodes.length} nodes</p>
                                 </div>
                             </motion.button>

@@ -154,6 +154,7 @@ export async function runWorkflow(rawNodes: any[], rawEdges: any[] | undefined, 
     const incoming = new Map<string, EngineEdge[]>();
     for (const e of runEdges) incoming.set(e.target, [...(incoming.get(e.target) ?? []), e]);
     const chosen = new Map<string, string>(); // selected logic or HTTP output
+    const preview = new Set<string>();
     const reached = new Set<string>();
     const active = (edge: EngineEdge) => {
         if (!reached.has(edge.source)) return false;
@@ -220,7 +221,13 @@ export async function runWorkflow(rawNodes: any[], rawEdges: any[] | undefined, 
                 const issue = outputIssue(node.config, byKind, expr);
                 if (issue) throw new ExecError(issue, undefined, "INVALID_OUTPUT_REFERENCE");
             }
-            const res = await (opts.executeStep ?? executeNode)(node, ctx);
+            // Never forward synthetic output to a real service, even through an intermediate mapping.
+            const inherited = parents.some(e => preview.has(e.source));
+            const res = inherited
+                ? { status: "simulated" as const, output: { simulated: true }, branch: undefined,
+                    note: "Preview only. An upstream step was simulated, so this step did not run." }
+                : await (opts.executeStep ?? executeNode)(node, ctx);
+            if (res.status === "simulated") preview.add(id);
             // Later nodes only ever see scrubbed data, so a remote service echoing a credential back can't smuggle it onward
             const safeOutput = redact.any(res.output);
             ctx.outputs[id] = safeOutput;
@@ -267,8 +274,11 @@ export async function runWorkflow(rawNodes: any[], rawEdges: any[] | undefined, 
     }
 
     for (const w of new Set(warnings)) emit({ type: "log", level: "warning", message: w });
+    const realAction = steps.some(s => s.status === "success" &&
+        ["action", "data"].includes(byId.get(s.nodeId)?.type ?? ""));
     return {
-        status: failure ? "failed" : handledErrors.length ? "recovered" : "success",
+        status: failure ? "failed" : preview.size ? (realAction ? "partial" : "simulated")
+            : handledErrors.length ? "recovered" : "success",
         steps, startedAt, durationMs: Date.now() - started,
         ...(handledErrors.length ? { handledErrors } : {}),
         ...(failure ? { error: redact.str(failure), failure: detail } : {}),

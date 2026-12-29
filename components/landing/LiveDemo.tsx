@@ -157,7 +157,7 @@ export default function LiveDemo({ className }: { className?: string }) {
                     >
                         {running && <Loader2 className="h-3 w-3 animate-spin" />}
                         {finished && <Check className="h-3 w-3" strokeWidth={3} />}
-                        {finished ? "Ran successfully" : running ? "Running" : "Draft"}
+                        {finished ? "Preview complete" : running ? "Simulating" : "Preview only"}
                     </span>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
@@ -178,7 +178,7 @@ export default function LiveDemo({ className }: { className?: string }) {
                         <span className="flex h-4 w-4 items-center justify-center rounded-full bg-volt text-volt-foreground">
                             {finished ? <RotateCcw className="h-2.5 w-2.5" strokeWidth={3} /> : <Play className="h-2 w-2 fill-current" />}
                         </span>
-                        {finished ? "Replay" : "Run"}
+                        {finished ? "Replay" : "Preview"}
                     </button>
                 </div>
             </div>
@@ -256,7 +256,7 @@ export default function LiveDemo({ className }: { className?: string }) {
                                 )}
                                 style={{ left: mx, top: my }}
                             >
-                                {yes ? "Yes" : "No"}
+                                {yes ? "Yes" : e.label === "false" ? "No" : e.label}
                             </span>
                         );
                     })}
