@@ -67,7 +67,11 @@ export default function LoginPage() {
                 });
             } else if (mode === "forgot") {
                 // The answer is the same whether or not the address has an account, so this can't be used to look people up
-                await authClient.requestPasswordReset({ email, redirectTo: "/reset-password" });
+                const result = await authClient.requestPasswordReset({ email, redirectTo: "/reset-password" });
+                if (result.error) {
+                    setError("Unable to request a reset link right now. Please try again later.");
+                    return;
+                }
                 switchMode("check-reset");
             }
         } catch {
@@ -79,9 +83,17 @@ export default function LoginPage() {
 
     const resendVerification = async () => {
         setIsLoading(true);
-        await authClient.sendVerificationEmail({ email, callbackURL: "/" }).catch(() => {});
-        setIsLoading(false);
-        showToast("Sent again. Check your inbox.", "success");
+        setError(null);
+        const failure = "Unable to resend the link right now. Please try again later.";
+        try {
+            const result = await authClient.sendVerificationEmail({ email, callbackURL: "/" });
+            if (result.error) setError(failure);
+            else showToast("Check your inbox for a new link.", "success");
+        } catch {
+            setError(failure);
+        } finally {
+            setIsLoading(false);
+        }
     };
 
     return (
@@ -102,6 +114,7 @@ export default function LoginPage() {
                                     ? <>We sent a confirmation link to <span className="font-medium text-foreground">{email}</span>. Open it to finish creating your account.</>
                                     : <>If <span className="font-medium text-foreground">{email}</span> has an account, a link to choose a new password is on its way. It works for one hour.</>}
                             </p>
+                            {error && <p role="alert" className="mt-3 text-sm text-red-800 dark:text-red-300">{error}</p>}
                             <div className="mt-8 flex flex-wrap gap-2">
                                 {mode === "check-verify" && (
                                     <button onClick={resendVerification} disabled={isLoading} className="h-11 rounded-full border border-border px-5 text-sm font-medium transition-colors hover:bg-muted disabled:opacity-60">
@@ -159,7 +172,7 @@ export default function LoginPage() {
                                 )}
 
                                 {error && (
-                                    <p role="alert" className="rounded-xl bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">{error}</p>
+                                    <p role="alert" className="rounded-xl bg-destructive/10 px-3.5 py-2.5 text-sm text-red-900 dark:text-red-300">{error}</p>
                                 )}
 
                                 <button

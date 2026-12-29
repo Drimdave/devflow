@@ -1,3 +1,4 @@
+import { sessionPolicy } from "@/lib/auth-session";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { Pool, types } from "pg";
@@ -70,15 +71,7 @@ export const auth = betterAuth({
         }
         : {}),
 
-    session: {
-        // Keep a signed copy of the session in a cookie for a few minutes, so most requests can
-        // verify the user without a database round trip (each one costs 300ms+ to Neon).
-        // Trade-off: signing out elsewhere or revoking a session can take up to maxAge to apply.
-        cookieCache: {
-            enabled: true,
-            maxAge: 5 * 60,
-        },
-    },
+    session: sessionPolicy,
 
     // Limits per client address, kept in the database so they hold across serverless instances. On in every environment.
     rateLimit: {

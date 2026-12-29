@@ -114,7 +114,7 @@ node --test evals/benchmark.test.mjs
 node --test evals/reliability.test.mjs evals/independent.test.mjs evals/screen-regressions.test.mjs
 ```
 
-The local run passed **572 checks** across those commands. The breakdown was 350 engine and application tests, 100 reference checks with negative controls, 10 benchmark tests and 112 reliability checks. The last group includes 60 workflow scenarios.
+The local run passed **573 checks** across those commands. The breakdown was 351 engine and application tests, 100 reference checks with negative controls, 10 benchmark tests and 112 reliability checks. The last group includes 60 workflow scenarios.
 
 The [original baseline](./docs/ai-baseline.md) records the first edit tests. The [reliability guide](./docs/ai-reliability.md) explains how to reproduce the current checks and what they cover.
 
