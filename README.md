@@ -10,7 +10,11 @@ Describe a workflow in plain English, inspect the steps on a canvas, then run it
 
 The demo runs an earlier build. The AI edit, layout and validation changes described here have been tested locally.
 
-![DevFlow editor with step status and a streaming execution log in the earlier build](./docs/screenshots/editor-run.png)
+![Inventory workflow with separate paths for a stock report and an engineering alert](./docs/screenshots/inventory-editor.png)
+
+In this local example, a successful request produces a stock report. If the inventory API keeps returning HTTP 503 after two retries, DevFlow skips the report and runs the alert step once. The test uses a simulated Slack destination.
+
+[See the recovery log on desktop](./docs/screenshots/inventory-recovery.png) · [View the mobile run](./docs/screenshots/inventory-mobile.png)
 
 ## Try a refund workflow
 

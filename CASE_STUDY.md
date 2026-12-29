@@ -80,7 +80,7 @@ On five later Qwen requests, **3/5** raw answers passed and **4/5** passed the a
 
 After the two fixes, I replayed the **same five saved answers** locally. All five passed the application checks and had distinct node positions. The model’s original score stayed at 3/5. This replay measured how my code handled known answers. Fresh requests could still expose different failures.
 
-The broader [offline suite](./README.md#offline-checks) passed 544 checks, including 60 workflow scenarios. Those checks cover known behaviour. They don’t estimate the chance that a new user’s prompt will work.
+The broader [offline suite](./README.md#offline-checks) passed 573 checks, including 60 workflow scenarios. Those checks cover known behaviour. They don’t estimate the chance that a new user’s prompt will work.
 
 ## What I’d build next
 
@@ -89,6 +89,8 @@ I added an [opt-in error path](./lib/engine/recovery.ts) to the local engine. In
 I used a scripted model response to test the review step. Discarding it kept the original three steps. Accepting it added the alert, and moving a node first invalidated the proposal.
 
 I saved the workflow to an in-memory Postgres database (PGlite), reloaded it in Chromium and saved it again. The retry limit, error branch and credential reference survived both saves. When the test endpoint returned three 503s, the workflow sent one alert to a simulated destination.
+
+![A local run handles three HTTP 503 responses and routes one alert to a simulated Slack destination](./docs/screenshots/inventory-recovery.png)
 
 Next I’d repeat the model comparison on unseen prompts. The question I care about is whether someone can come back to a workflow, change one thing and still trust the rest of it.
 
