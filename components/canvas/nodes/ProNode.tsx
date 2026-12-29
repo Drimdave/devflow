@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useCallback, useEffect } from "react";
+import { isRequest, methodOf, canRetry } from "@/lib/http-editor";
 import { Handle, Position, useReactFlow, useUpdateNodeInternals, type Node, type NodeProps } from "@xyflow/react";
 import { LucideIcon, MoreVertical, Check, X, Loader2, Settings, Rocket, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -34,13 +35,18 @@ function ProNode({ data, id, selected }: NodeProps<Node<ProNodeData>>) {
     const { deleteElements } = useReactFlow();
     const updateNodeInternals = useUpdateNodeInternals();
     const switchOutputs = kindOfLogic(data) ? [...switchCases(data.config), SWITCH_DEFAULT] : null;
-    const switchKey = switchOutputs?.join("\u0000") ?? "";
+    const http = isRequest(data.type,data.config);
+    const split = http && data.config?.onFailure==="route";
+    const method=methodOf(data.config??{});
+    const retries=canRetry(method)?Math.min(2,Number(data.config?.maxRetries)||0):0;
+    const switchKey = split?"http-routed":switchOutputs?.join("\u0000") ?? "";
     // Handles come and go when cases are edited; tell React Flow to re-measure them
-    useEffect(() => { if (switchKey) updateNodeInternals(id); }, [switchKey, id, updateNodeInternals]);
+    useEffect(() => { updateNodeInternals(id); }, [switchKey, id, updateNodeInternals]);
     const kind = normalizeKind(data.type);
     const style = nodeKindStyles[kind];
     const Icon = data.icon || iconForNode(data.label, kind, data.config);
-    const subtitle = subtitleForNode(data.description, data.config);
+    const subtitle = http ? String(data.config?.url ?? "").split(/[?#]/)[0].replace(/^https?:\/\/[^/]*@/, "") :
+        subtitleForNode(data.description, data.config);
     const status = data.status === "error" ? "failed" : data.status;
 
     const handleDelete = useCallback(() => {
@@ -61,7 +67,7 @@ function ProNode({ data, id, selected }: NodeProps<Node<ProNodeData>>) {
         style.handle
     );
 
-    const configChips = data.config
+    const configChips = !http && data.config
         ? Object.entries(data.config)
             .filter(([, v]) => ["string", "number", "boolean"].includes(typeof v) && String(v) !== "" && String(v) !== subtitle)
             .slice(0, 2)
@@ -69,6 +75,7 @@ function ProNode({ data, id, selected }: NodeProps<Node<ProNodeData>>) {
 
     return (
         <div
+            onAnimationEnd={e=>{if(e.target===e.currentTarget) updateNodeInternals(id);}}
             style={{ animationDelay: `${Math.min(data.revealIndex ?? 0, 12) * 70}ms` }}
             className={cn(
                 "animate-node-in group relative w-[260px] rounded-2xl border bg-card shadow-card transition-all duration-200",
@@ -156,6 +163,9 @@ function ProNode({ data, id, selected }: NodeProps<Node<ProNodeData>>) {
                 </div>
             )}
 
+            {http && <div className="mx-3.5 flex items-center justify-between border-t py-2 text-[11px] font-semibold text-muted-foreground">
+                <span>{method}</span><span>{retries?`Up to ${retries} retr${retries===1?"y":"ies"}`:"No retries"}</span>
+            </div>}
             {/* Outputs */}
             {switchOutputs ? (
                 <>
@@ -177,7 +187,16 @@ function ProNode({ data, id, selected }: NodeProps<Node<ProNodeData>>) {
                         );
                     })}
                 </>
-            ) :             kind === "logic" ? (
+            ) : split ? (
+                <>
+                    <div className="h-8" aria-hidden />
+                    {(["success","error"] as const).map((key,i)=><span key={key}>
+                        <Handle type="source" position={Position.Bottom} id={key} aria-label={i?"Error output":"Success output"}
+                            className={cn(handleClass,i?"!left-[70%] !bg-amber-600":"!left-[30%] !bg-emerald-600")}/>
+                        <span className={cn("absolute bottom-2 -translate-x-1/2 rounded-full px-2 py-0.5 text-[11px] font-semibold",i?"left-[70%] bg-amber-500/15 text-amber-800 dark:text-amber-300":"left-[30%] bg-emerald-500/10 text-emerald-800 dark:text-emerald-300")}>{i?"Error":"Success"}</span>
+                    </span>)}
+                </>
+            ) : kind === "logic" ? (
                 <>
                     {/* Labels live inside the card so the connector lines start cleanly at the dots */}
                     <div className="h-6" aria-hidden />

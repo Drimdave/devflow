@@ -1,3 +1,5 @@
+import HttpSettings from "./HttpSettings";
+import { isRequest } from "@/lib/http-editor";
 import type { Node } from "@xyflow/react";
 import { ProNodeData } from "./nodes/ProNode";
 import { X, Trash2, Save, Plus, Copy, Check, RefreshCw } from "lucide-react";
@@ -20,10 +22,13 @@ interface NodeConfigPanelProps {
     isLive?: boolean;
     onClose: () => void;
     onUpdateNode: (id: string, data: Partial<ProNodeData>) => void;
+    handler:string;
+    choices:{id:string;label:string}[];
+    onHttpApply:(id:string,data:Partial<ProNodeData>,target:string)=>void;
     onDeleteNode: (id: string) => void;
 }
 
-export default function NodeConfigPanel({ node, result, workflowId, isLive, onClose, onUpdateNode, onDeleteNode }: NodeConfigPanelProps) {
+export default function NodeConfigPanel({ handler,choices,onHttpApply,node, result, workflowId, isLive, onClose, onUpdateNode, onDeleteNode }: NodeConfigPanelProps) {
     const [label, setLabel] = useState("");
     const [description, setDescription] = useState("");
     const [config, setConfig] = useState<Record<string, any>>({});
@@ -52,6 +57,12 @@ export default function NodeConfigPanel({ node, result, workflowId, isLive, onCl
 
     if (!node) return null;
 
+    if (isRequest(node.data.type,node.data.config)) return <HttpSettings key={node.id}
+        config={node.data.config??{}} name={node.data.label} description={node.data.description??""}
+        handler={handler} choices={choices} credentials={secretNames} close={onClose} remove={()=>onDeleteNode(node.id)}
+        apply={(label,description,config,target)=>onHttpApply(node.id,{label,description,config},target)}>
+        {result && <LastRun result={result}/>}
+    </HttpSettings>;
     const kind = normalizeKind(node.data.type);
     const kindStyle = nodeKindStyles[kind];
     const NodeIcon = iconForNode(node.data.label, kind, node.data.config);

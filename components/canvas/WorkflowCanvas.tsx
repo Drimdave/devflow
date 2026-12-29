@@ -26,6 +26,8 @@ import "@xyflow/react/dist/style.css";
 import ProNode, { ProNodeData } from "./nodes/ProNode";
 import WorkflowLoadingOverlay from "./WorkflowLoadingOverlay";
 import { flattenConfig, isSwitchNode, namedBranches, switchCases } from "@/lib/engine/switch";
+import { handlerChoices,isErrorWire,isRequest,routed,routeEdges } from "@/lib/http-editor";
+import { showToast } from "@/components/ui/Toast";
 import NodeConfigPanel from "./NodeConfigPanel";
 import { Wand2 } from "lucide-react";
 import { editorPositions, type DemoGraph } from "@/lib/demo-graph";
@@ -37,6 +39,8 @@ const nodeTypes = {
 const EDGE_COLOR = "hsl(var(--muted-foreground) / 0.55)";
 const EDGE_LIVE = "hsl(var(--foreground))";
 const EDGE_DONE = "hsl(152 60% 42%)";
+
+const edgeColor = (handle?:string|null) => handle==="error"?"#bd670d":handle==="success"?"#16845e":EDGE_COLOR;
 
 const initialNodes: Node[] = [];
 
@@ -62,7 +66,7 @@ function WorkflowCanvasInner({ workflowData, isGenerating, canvasStateRef, onUns
     const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
     const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
     const [selectedNode, setSelectedNode] = useState<Node<ProNodeData> | null>(null);
-    const { fitView, screenToFlowPosition, getNodes, getEdges, setViewport } = useReactFlow();
+    const { fitView, getViewport, screenToFlowPosition, getNodes, getEdges, setViewport } = useReactFlow();
     const wrapperRef = useRef<HTMLDivElement>(null);
 
     // Never shrink the graph below a readable size. If the whole flow fits at a readable zoom,
@@ -188,7 +192,7 @@ function WorkflowCanvasInner({ workflowData, isGenerating, canvasStateRef, onUns
                 const live = tgt === "running";
                 const ok = (s?: NodeRunStatus) => s === "success" || s === "simulated";
                 const done = ok(src) && (ok(tgt) || tgt === "running");
-                const stroke = live ? EDGE_LIVE : done ? EDGE_DONE : EDGE_COLOR;
+                const stroke = live ? EDGE_LIVE : done ? EDGE_DONE : edgeColor(edge.sourceHandle);
                 const next = { stroke, strokeWidth: live || done ? 2.25 : 1.75 };
                 const prev = edge.style as any;
                 if (prev?.stroke === next.stroke && !!edge.animated === live) return edge;
@@ -196,6 +200,13 @@ function WorkflowCanvasInner({ workflowData, isGenerating, canvasStateRef, onUns
             })
         );
     }, [nodeStates, setEdges]);
+
+    // Discard stale drawer inputs before rendering a newly loaded workflow.
+    const [loadedWorkflow, setLoadedWorkflow] = useState(workflowData);
+    if (loadedWorkflow !== workflowData) {
+        setLoadedWorkflow(workflowData);
+        setSelectedNode(null);
+    }
 
     // Update canvas when new workflow is generated
     useEffect(() => {
@@ -223,13 +234,16 @@ function WorkflowCanvasInner({ workflowData, isGenerating, canvasStateRef, onUns
             });
             const switchById = new Map(formattedNodes.filter((n) => n.data.type === "logic" && isSwitchNode(String(n.data.label), n.data.config as any)).map((n) => [n.id, switchCases(n.data.config as any)]));
 
+            const split = new Set(formattedNodes.filter(routed).map(n=>n.id));
             const formattedEdges: Edge[] = workflowData.edges.map((edge) => {
                 // Branches arrive as a "true"/"false" label (templates, AI) or, once saved, as a sourceHandle
                 const fromSwitch = switchById.has(edge.source);
-                const branch = fromSwitch
+                const branch = split.has(edge.source) ? (isErrorWire(edge)?"error":"success") : fromSwitch
                     ? (edge.sourceHandle ?? edge.label ?? undefined)
                     : [edge.sourceHandle, edge.label].find((v) => v === "true" || v === "false");
-                const label = branch ? undefined : edge.label;
+                // Preserve HTTP route identity when reloading before dedicated handles are available.
+                const route = edge.sourceHandle === "error" || edge.sourceHandle === "success" ? edge.sourceHandle : undefined;
+                const label = branch ? undefined : route ?? edge.label;
                 return {
                 id: edge.id,
                 source: edge.source,
@@ -241,7 +255,7 @@ function WorkflowCanvasInner({ workflowData, isGenerating, canvasStateRef, onUns
                 labelBgStyle: label ? { fill: "hsl(var(--card))", fillOpacity: 1 } : undefined,
                 labelBgPadding: [6, 3] as [number, number],
                 labelBgBorderRadius: 8,
-                style: { stroke: EDGE_COLOR, strokeWidth: 1.75 },
+                style: { stroke: edgeColor(branch), strokeWidth: 1.75 },
                 };
             });
 
@@ -253,15 +267,38 @@ function WorkflowCanvasInner({ workflowData, isGenerating, canvasStateRef, onUns
         }
     }, [workflowData, setNodes, setEdges, smartFit]);
 
+    const drawer = !!selectedNode && isRequest(selectedNode.data.type,selectedNode.data.config);
+    useEffect(()=>{
+        const el=wrapperRef.current;
+        if(!drawer || !el || el.clientWidth<850)return;
+        const before = getViewport();
+        const timer=setTimeout(()=>{
+            const bounds=getNodesBounds(getNodes());
+            const vw=el.clientWidth-370;
+            const zoom=Math.min(1,vw*.87/Math.max(1,bounds.width),el.clientHeight*.8/Math.max(1,bounds.height));
+            setViewport({x:vw/2-(bounds.x+bounds.width/2)*zoom,y:el.clientHeight/2-(bounds.y+bounds.height/2)*zoom,zoom},{duration:200});
+        },20);
+        return ()=>{clearTimeout(timer);setViewport(before,{duration:200});};
+    },[drawer,getNodes,getViewport,setViewport]);
     const onConnect = useCallback(
         (connection: Connection) => {
+            const source=nodes.find(n=>n.id===connection.source);
+            const target=nodes.find(n=>n.id===connection.target);
+            const error = source && routed(source) && connection.sourceHandle==="error";
+            if (!source || !target || source===target || connection.targetHandle || target.data.type==="trigger" ||
+                (error && (edges.some(e=>e.source===source.id&&isErrorWire(e)) ||
+                 !handlerChoices(source.id,nodes,edges).some(n=>n.id===target.id))) ||
+                edges.some(e=>e.target===target.id && isErrorWire(e) && nodes.some(n=>n.id===e.source&&routed(n)))) {
+                showToast("Choose a valid input. An error handler needs its own dedicated connection.", "error");
+                return;
+            }
             setEdges((eds) => addEdge({
                 ...connection,
-                style: { stroke: EDGE_COLOR, strokeWidth: 1.75 }
+                style: { stroke: edgeColor(connection.sourceHandle), strokeWidth: 1.75 }
             }, eds));
             onUnsavedChange?.();
         },
-        [setEdges, onUnsavedChange]
+        [setEdges, onUnsavedChange, nodes, edges]
     );
 
     const onNodeClick = useCallback((_: React.MouseEvent, node: Node) => {
@@ -390,6 +427,17 @@ function WorkflowCanvasInner({ workflowData, isGenerating, canvasStateRef, onUns
 
             {selectedNode && (
                 <NodeConfigPanel
+                    handler={edges.find(e=>e.source===selectedNode.id&&isErrorWire(e))?.target??""}
+                    choices={handlerChoices(selectedNode.id,nodes,edges).map(n=>({id:n.id,label:String(n.data.label??n.id)}))}
+                    onHttpApply={(id,data,target)=>{
+                        const split=data.config?.onFailure==="route";
+                        setEdges(prev=>routeEdges(prev,id,split,target,to=>({
+                            id:crypto.randomUUID(),source:id,target:to,sourceHandle:"error"
+                        })).map(e=>e.source===id?{...e,style:{...e.style,stroke:edgeColor(e.sourceHandle)}}:e));
+                        handleUpdateNode(id,data);
+                        setSelectedNode(null);
+                        showToast("HTTP settings applied to canvas","success");
+                    }}
                     node={selectedNode}
                     workflowId={workflowId}
                     isLive={isLive}
