@@ -16,14 +16,39 @@ jobs:
   tick:
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    permissions: {}
     steps:
       - name: Call the scheduler
         env:
           APP_URL: ${{ secrets.APP_URL }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        shell: bash
         run: |
           if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
-            echo "::warning::APP_URL and CRON_SECRET aren't set as repository secrets yet, so nothing was called. This run is green but did nothing."
-            exit 0
+            echo "::error::Set APP_URL and CRON_SECRET before running the scheduler."
+            exit 1
           fi
-          curl --fail --silent --show-error --max-time 60 -H "Authorization: Bearer $CRON_SECRET" "${APP_URL%/}/api/cron/tick"
+          body=$(mktemp)
+          trap 'rm -f "$body"' EXIT
+          status=$(curl --proto '=https' --silent --show-error --max-time 60 \
+            -H "Authorization: Bearer $CRON_SECRET" -o "$body" -w '%{http_code}' \
+            "${APP_URL%/}/api/cron/tick")
+          if [[ "$status" != 200 ]]; then
+            echo "::error::Scheduler returned HTTP $status. Check the canonical URL and configuration."
+            exit 1
+          fi
+          # Older releases lack historyUnconfirmed. Never retry a tick automatically.
+          jq -es '
+            def count: type == "number" and . >= 0 and . == floor;
+            if length != 1 then error("Expected one scheduler receipt") else .[0] end
+            | if (all((.due, .ran, .skipped, .lost, .durationMs); count)
+                and (.historyUnconfirmed == null or
+                  (.historyUnconfirmed | type == "object" and all(.[]; count))))
+              then {due, ran, skipped, lost, durationMs,
+                    unconfirmed: ((.historyUnconfirmed // {}) | [.[]] | add // 0)}
+              else error("Invalid scheduler receipt") end
+            | ., (.lost == 0 and .unconfirmed == 0)
+          ' "$body" || {
+            echo "::error::Inspect Runs before retrying. The receipt is invalid or a run or its history was lost."
+            exit 1
+          }

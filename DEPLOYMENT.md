@@ -76,6 +76,8 @@ The app has no timer of its own. **Something must call `GET /api/cron/tick` abou
 
 Open any workflow with a Schedule trigger: its settings say **Active** when a scheduler has checked in recently, and explain what's wrong when it hasn't. The same call also deletes expired run history about once an hour.
 
+A successful GitHub job confirms one valid tick receipt. Check its timestamp before relying on the schedule. The job fails on missing configuration, redirects, invalid replies, lost runs or unconfirmed history. A failed job may have already performed external actions. Inspect Runs and the destination before retrying. A skipped claim can be normal when another caller already claimed the slot.
+
 ## 6. Email (recommended)
 
 1. In Resend, add and verify your domain, then create an API key.
@@ -109,9 +111,18 @@ Do this for your own account *before* turning email on.
 - **Rotating `BETTER_AUTH_SECRET`:** signs everyone out.
 - **Cost control:** AI calls are limited per account (12 chat requests a minute, 120 an hour), the public landing demo is limited per visitor and per day, and each account can send 20 emails an hour.
 
+## Rolling back a workflow engine release
+
+Check stored workflows before restoring an older runner. Earlier builds treat HTTP success and error outputs as ordinary connections. A successful request can execute **both** paths. A failed request can miss the recovery path completely.
+
+1. Stop incoming triggers and scheduler callers. Block manual execution and wait for in-flight runs to finish. Pausing schedules alone does not prevent manual runs.
+2. Preserve the current deployment, a database backup and the matching credentials key. Inventory workflows with HTTP error routing, retries or simulated steps. Check which runs have already produced external effects.
+3. Prefer a forward fix that keeps the current runner. If rolling back is unavoidable, keep incompatible workflows isolated from every execution path. If that is impossible, keep execution offline.
+4. Replay a successful request and a failed request with test destinations. Verify the exact branch and delivery count, then restore callers in stages. Never replay production deliveries just to check them.
+
 ## Known limits
 
 - Scheduled runs are UTC only and at least 5 minutes apart.
-- Signing out elsewhere, or a password reset, can take up to 5 minutes to end an already-open session (a deliberate speed trade-off from the session cache).
+- Revoked sessions stop working at the next server check. An open tab may still show the previous screen until it checks again.
 - Workflows can query **Neon** databases only, and send email through **Resend** only.
 - The remaining `npm audit` findings are in Tailwind 3's build tooling; they never run in production and need the Tailwind 4 upgrade.
