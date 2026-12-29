@@ -1,5 +1,7 @@
 import Groq from "groq-sdk";
-import { cleanAssistantMessage } from "./credential-hints";
+import { assist, assistantRules } from "./ai/assistant";
+import { editFormat } from "./ai/generate";
+import type { Graph } from "./ai/graph";
 
 export const groq = new Groq({
     apiKey: process.env.GROQ_API_KEY?.trim(),
@@ -14,8 +16,11 @@ const MODEL_CHAIN = [GROQ_MODEL, ...FALLBACK_MODELS.filter((m) => m !== GROQ_MOD
 export const WORKFLOW_SYSTEM_PROMPT = `You are the DevFlow Architect. You turn a plain-English request into a small, correct automation graph that DevFlow's engine can really run.
 
 ### PRINCIPLES
+- Never put saved credentials in prompts, messages or payloads. For authenticated HTTP use headers and a fixed HTTPS host. If asked to expose credentials or send them to a caller-controlled host, omit those steps and explicitly explain both risks. Return a harmless trigger-only draft for an unsafe new request.
+- After inserting AI before a notification, bind its text to {{ai_node_id.text}} using the actual ID. Preserve unrelated branches and their IDs.
+- Return nested JSON objects, never JSON-encoded strings inside nodes, edges or operations.
 - **Be minimal.** Use the fewest nodes that fully do the job (usually 2 to 5). Never add steps, branches or "logging/notification" extras the user did not ask for. A simple request is a simple graph.
-- **Use real nodes.** Prefer the nodes below, which DevFlow genuinely executes. Only use another integration (Gmail, Google Sheets, Stripe, GitHub, etc.) when the user names it; those run in a simulated mode, so say so in the description.
+- **Use real nodes.** Prefer the nodes below, which DevFlow genuinely executes. Use only the listed providers. Explain unsupported requests in the message.
 - **Never invent values.** No fake emails, URLs, channels or keys. For webhook URLs and API keys use a saved-credential reference like \`{{secrets.SLACK_WEBHOOK}}\`. For a recipient address you do not know, use an empty string "" so the user fills it in.
 - **Events DevFlow cannot watch.** DevFlow cannot poll arbitrary apps. For "when my app does X" use a **webhook** trigger and say in its description that the app should POST to the webhook URL.
 
@@ -52,9 +57,6 @@ LOGIC (type "logic"):
 ### LAYOUT
 Vertical, top to bottom. Step Y by +170. Branches shift X by +330 (first branch keeps the parent's X). No overlaps.
 
-### EDITING MODE (when CURRENT WORKFLOW JSON is provided)
-Return the COMPLETE updated workflow. Copy every existing node exactly (same id, type, label, description, position, data). Only add or remove what the user asks. New ids must not clash. Connect new nodes into the flow.
-
 ### BEING HONEST ABOUT LIMITS
 DevFlow has NO one-click connection to Gmail, Google Sheets, Google Drive, Notion, GitHub, Stripe or similar apps. It can only call them through an HTTP request node with an API key or token the user saves themselves, and for Google apps that token is a short-lived OAuth token, which is not realistic for a normal user. When the request needs one of these apps:
 - Build the closest workflow that can really run, or the minimal one with the HTTP node, and keep it small.
@@ -62,7 +64,7 @@ DevFlow has NO one-click connection to Gmail, Google Sheets, Google Drive, Notio
 - Never invent a working integration, URL or credential.
 
 ### RESPONSE FORMAT
-Return ONLY valid JSON: { "message": "...", "nodes": [...], "edges": [...] }. No markdown, no commentary.
+Use short unique IDs, one trigger or more, no cycles or orphan nodes. Return ONLY valid JSON: { "message": "...", "nodes": [...], "edges": [...] }. No markdown, no commentary.
 "message" is 1 to 3 short plain sentences written to the user: what you built or changed, and anything they must do before it can run (name each saved credential it needs), or anything DevFlow cannot do yet. No emojis, no "I've created a workflow with N nodes".
 
 ### EXAMPLE (request: "Post to Slack when a new signup comes in")
@@ -77,64 +79,45 @@ Return ONLY valid JSON: { "message": "...", "nodes": [...], "edges": [...] }. No
   "edges": [ { "id": "e1", "source": "trigger_1", "target": "slack_1", "label": null } ]
 }`;
 
-export type GeneratedWorkflow = { nodes: any[]; edges: any[]; message?: string };
-
-/** Ask the model for a workflow graph and return it parsed and shape-checked. */
 export async function generateWorkflowJSON(
     userPrompt: string,
-    opts: { maxTokens?: number } = {}
-): Promise<GeneratedWorkflow> {
+    opts: { maxTokens?: number; base?: Graph; demo?: boolean; request: string }
+): Promise<Graph> {
+    const system = opts.base
+        ? WORKFLOW_SYSTEM_PROMPT.split("### RESPONSE FORMAT")[0] + editFormat
+        : WORKFLOW_SYSTEM_PROMPT;
+    return assist(opts.request, (feedback) => complete(system + assistantRules, userPrompt, opts.maxTokens, feedback), opts.base, opts.demo);
+}
+
+async function complete(system: string, userPrompt: string, maxTokens = 8192, feedback?: string) {
     let completion;
     let lastError: unknown;
-    for (const model of MODEL_CHAIN) {
+    for (const model of feedback ? [GROQ_MODEL] : MODEL_CHAIN) {
         try {
             completion = await groq.chat.completions.create({
                 messages: [
-                    { role: "system", content: WORKFLOW_SYSTEM_PROMPT },
-                    { role: "user", content: userPrompt },
+                    { role: "system", content: system },
+                    { role: "user", content: feedback ? userPrompt + "\nRegenerate once from the original request. Validation issue: " + feedback : userPrompt },
                 ],
                 model,
                 temperature: 0.2, // Low temp for consistency
                 // Reasoning models spend part of this budget thinking, so leave headroom for the JSON itself
-                max_completion_tokens: opts.maxTokens ?? 8192,
+                max_completion_tokens: maxTokens,
                 // gpt-oss takes low/medium/high; other models don't support this knob
                 ...(model.startsWith("openai/gpt-oss") ? { reasoning_effort: "low" as const } : {}),
                 response_format: { type: "json_object" },
-            });
+            }, { maxRetries: 0 });
             break;
-        } catch (err: any) {
+        } catch (err) {
             lastError = err;
-            const status = err?.status;
+            const status = err instanceof Groq.APIError ? err.status : undefined;
             const retryable = status === 429 || status === 404 || (typeof status === "number" && status >= 500);
-            if (!retryable) throw err;
+            if (feedback || !retryable) throw err;
             console.warn(`Groq model ${model} unavailable (${status}); trying next`);
         }
     }
     if (!completion) throw lastError ?? new Error("No Groq model available");
 
     const response = completion.choices[0]?.message?.content;
-    if (!response) {
-        throw new Error("No response from Groq");
-    }
-
-    let workflow;
-    try {
-        workflow = JSON.parse(response);
-    } catch {
-        // If the model wraps the JSON in markdown, extract it
-        const jsonMatch = response.match(/```(?:json)?\n?([\s\S]+?)\n?```/);
-        if (!jsonMatch) throw new Error("Failed to parse workflow JSON");
-        workflow = JSON.parse(jsonMatch[1]);
-    }
-
-    if (!workflow.nodes || !Array.isArray(workflow.nodes)) {
-        throw new Error("Invalid workflow: missing nodes array");
-    }
-    if (!workflow.edges || !Array.isArray(workflow.edges)) {
-        throw new Error("Invalid workflow: missing edges array");
-    }
-    // The model's note to the user is optional and untrusted: keep it only if it is short plain text
-    workflow.message = typeof workflow.message === "string" ? cleanAssistantMessage(workflow.message) : undefined;
-    return workflow;
+    return response ?? "";
 }
-

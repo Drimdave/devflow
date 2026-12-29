@@ -1,3 +1,4 @@
+import { Clarification } from "@/lib/ai/generate";
 import { NextRequest, NextResponse } from "next/server";
 import { generateWorkflowJSON } from "@/lib/workflow-ai";
 import { sanitizeDemoGraph } from "@/lib/demo-graph";
@@ -25,7 +26,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "unavailable", message: "The live demo is offline right now." }, { status: 503 });
     }
 
-    let body: any;
+    let body: { prompt?: unknown } | null;
     try {
         body = await req.json();
     } catch {
@@ -60,9 +61,9 @@ export async function POST(req: NextRequest) {
             `DEMO MODE. Build a small workflow of 3 to 5 nodes, with exactly one trigger as the first node. ` +
             `Use short labels (max 4 words) and short descriptions (max 8 words). ` +
             `Also add a top-level "name" field: a title for the workflow, max 4 words. ` +
-            `Set data.provider to the lowercase service name when there is one (slack, gmail, github, openai, http, sheets, discord, stripe, schedule, webhook).\n\n` +
+            `Set data.provider to the lowercase service name when there is one (use only the listed real providers).\n\n` +
             `USER REQUEST: ${prompt}`,
-            { maxTokens: 4096 }
+            { maxTokens: 4096, demo: true, request: prompt }
         );
 
         const graph = sanitizeDemoGraph(raw, titleFrom(prompt));
@@ -71,7 +72,9 @@ export async function POST(req: NextRequest) {
         }
         return NextResponse.json({ graph });
     } catch (err) {
-        console.error("Demo generation failed:", err);
+        if (err instanceof Clarification)
+            return NextResponse.json({ error: "clarification", message: err.message }, { status: 422 });
+        console.error("Demo generation failed");
         return NextResponse.json({ error: "failed", message: "Couldn't draft that one. Please try again." }, { status: 502 });
     }
 }

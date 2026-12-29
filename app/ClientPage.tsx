@@ -858,6 +858,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
             ref={chatRef}
             getCurrentWorkflow={() => canvasStateRef.current}
             onWorkflowGenerated={handleWorkflowGenerated}
+            onGenerationEnd={() => setIsGenerating(false)}
             onGenerationStart={() => setIsGenerating(true)}
             canvasIsDirty={hasUnsavedChanges}
             resetKey={chatResetKey}
