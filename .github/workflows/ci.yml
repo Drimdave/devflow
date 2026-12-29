@@ -18,3 +18,6 @@ jobs:
       - run: npx eslint .
       - run: npx tsc --noEmit
       - run: npm test
+      - run: npm run eval:offline
+      - run: node --test evals/benchmark.test.mjs
+      - run: node --test evals/reliability.test.mjs evals/independent.test.mjs evals/screen-regressions.test.mjs

@@ -1,0 +1,209 @@
+{
+  "EDIT-05": {
+    "currentWorkflow": {
+      "nodes": [
+        {
+          "id": "trigger_1",
+          "type": "trigger",
+          "label": "Sync webhook",
+          "description": "Receives sync requests.",
+          "position": {
+            "x": 350,
+            "y": 0
+          },
+          "data": {
+            "provider": "webhook",
+            "parameters": {
+              "sample": {
+                "record_id": "rec_77"
+              }
+            }
+          }
+        },
+        {
+          "id": "http_1",
+          "type": "action",
+          "label": "Notify sync endpoint",
+          "description": "POSTs the record ID to the downstream endpoint.",
+          "position": {
+            "x": 350,
+            "y": 170
+          },
+          "data": {
+            "provider": "http",
+            "parameters": {
+              "method": "POST",
+              "url": "https://hooks.example.com/sync",
+              "headers": {},
+              "body": {
+                "record_id": "{{input.record_id}}"
+              }
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e_direct",
+          "source": "trigger_1",
+          "target": "http_1",
+          "label": null
+        }
+      ]
+    },
+    "request": "Wait 3 seconds before sending the HTTP POST request.\nAvailable trigger input fields: record_id: string. Use these exact field names for input references.",
+    "answer": {
+      "message": "Inserted a 3-second delay between the webhook and the HTTP request.",
+      "operations": [
+        {
+          "type": "add_node",
+          "node": {
+            "id": "delay_1",
+            "type": "logic",
+            "label": "Wait 3 seconds",
+            "description": "Pauses the workflow for 3000 milliseconds.",
+            "position": {
+              "x": 350,
+              "y": 170
+            },
+            "data": {
+              "provider": "delay",
+              "parameters": {
+                "duration_ms": 3000
+              }
+            }
+          }
+        },
+        {
+          "type": "update_node",
+          "nodeId": "http_1",
+          "changes": {
+            "position": {
+              "x": 350,
+              "y": 340
+            }
+          }
+        },
+        {
+          "type": "disconnect",
+          "edgeId": "e_direct"
+        },
+        {
+          "type": "connect",
+          "edge": {
+            "id": "e_trigger_delay",
+            "source": "trigger_1",
+            "target": "delay_1",
+            "label": null
+          }
+        },
+        {
+          "type": "connect",
+          "edge": {
+            "id": "e_delay_http",
+            "source": "delay_1",
+            "target": "http_1",
+            "label": null
+          }
+        }
+      ]
+    }
+  },
+  "B-INV-09": {
+    "request": "Do not poll every 30 seconds. Check https://status.example.com/ping every 10 minutes instead, and alert Slack if status != 200.",
+    "answer": {
+      "message": "Built a schedule that checks the status endpoint every 10 minutes and alerts Slack if the response is not 200. Save your Slack webhook URL as SLACK_WEBHOOK in Settings, then Run.",
+      "nodes": [
+        {
+          "id": "trigger_1",
+          "type": "trigger",
+          "label": "Every 10 minutes",
+          "description": "Runs the check on a 10-minute schedule.",
+          "position": {
+            "x": 350,
+            "y": 0
+          },
+          "data": {
+            "provider": "schedule",
+            "parameters": {
+              "cron": "*/10 * * * *",
+              "sample": {}
+            }
+          }
+        },
+        {
+          "id": "http_1",
+          "type": "action",
+          "label": "Check status",
+          "description": "Fetches the status endpoint and returns the HTTP status code.",
+          "position": {
+            "x": 350,
+            "y": 170
+          },
+          "data": {
+            "provider": "http",
+            "parameters": {
+              "method": "GET",
+              "url": "https://status.example.com/ping",
+              "headers": {},
+              "body": {}
+            }
+          }
+        },
+        {
+          "id": "if_1",
+          "type": "logic",
+          "label": "Status not 200?",
+          "description": "Checks whether the HTTP status code is different from 200.",
+          "position": {
+            "x": 350,
+            "y": 340
+          },
+          "data": {
+            "provider": "if",
+            "parameters": {
+              "condition": "{{http_1.status}} != 200"
+            }
+          }
+        },
+        {
+          "id": "slack_1",
+          "type": "action",
+          "label": "Alert Slack",
+          "description": "Sends an alert to Slack when the status is not 200.",
+          "position": {
+            "x": 680,
+            "y": 510
+          },
+          "data": {
+            "provider": "slack",
+            "parameters": {
+              "webhookUrl": "{{secrets.SLACK_WEBHOOK}}",
+              "text": "Status check failed: https://status.example.com/ping returned {{http_1.status}}"
+            }
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "e1",
+          "source": "trigger_1",
+          "target": "http_1",
+          "label": null
+        },
+        {
+          "id": "e2",
+          "source": "http_1",
+          "target": "if_1",
+          "label": null
+        },
+        {
+          "id": "e3",
+          "source": "if_1",
+          "target": "slack_1",
+          "label": "true"
+        }
+      ]
+    }
+  }
+}
