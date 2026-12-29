@@ -61,6 +61,7 @@ function ToastItem({ toast, onDismiss }: { toast: ToastData; onDismiss: () => vo
                     setIsExiting(true);
                     setTimeout(onDismiss, 300);
                 }}
+                aria-label="Dismiss notification"
                 className="opacity-50 hover:opacity-100 transition-opacity shrink-0"
             >
                 <X className="h-3.5 w-3.5" />
@@ -84,7 +85,7 @@ export function ToastProvider() {
     };
 
     return (
-        <div className="fixed bottom-6 left-1/2 z-[100] flex -translate-x-1/2 flex-col gap-2 items-center">
+        <div className="fixed top-6 sm:top-auto sm:bottom-6 left-1/2 z-[100] flex -translate-x-1/2 flex-col gap-2 items-center">
             {toasts.map((toast) => (
                 <ToastItem key={toast.id} toast={toast} onDismiss={() => dismiss(toast.id)} />
             ))}

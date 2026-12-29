@@ -226,6 +226,7 @@ const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function ChatPanel
     if (!isOpen) {
         return (
             <button
+                data-chat-launcher=""
                 onClick={() => setIsOpen(true)}
                 className="fixed bottom-6 right-6 z-30 flex h-14 items-center gap-2 rounded-full bg-foreground pl-4 pr-5 text-sm font-semibold text-background shadow-card transition-transform hover:scale-105 [body[data-node-panel=open]_&]:hidden"
             >
@@ -369,7 +370,7 @@ const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function ChatPanel
                     </div>
                 )}
                 <div className="relative rounded-3xl bg-muted p-1.5 transition-shadow focus-within:ring-2 focus-within:ring-foreground/15">
-                    <textarea
+                    <textarea aria-label="Message DevFlow"
                         value={input}
                         onChange={(e) => setInput(e.target.value)}
                         onKeyDown={handleKeyDown}

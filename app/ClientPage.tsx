@@ -752,7 +752,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
 
           <div className="relative min-h-0 flex-1 overflow-hidden rounded-[22px] border border-border/70 bg-card shadow-card">
             {/* Dashboard View */}
-            <div className={cn("absolute inset-0 z-10 bg-card transition-opacity duration-200", showDashboard ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0")}>
+            <div inert={!showDashboard} className={cn("absolute inset-0 z-10 bg-card transition-opacity duration-200", showDashboard ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0")}>
               <HomeDashboard
                 onLoadWorkflow={(id) => handleLoadWorkflow(id)}
                 onNewWorkflow={handleNewWorkflow}
@@ -815,7 +815,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
             )}
 
             {/* Canvas View */}
-            <div className={cn("absolute inset-0 transition-opacity duration-200", !fullPage ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0")}>
+            <div inert={fullPage} className={cn("absolute inset-0 transition-opacity duration-200", !fullPage ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0")}>
               {/* Node library toggle: sheet below lg, shown on desktop only while the panel is collapsed */}
               <button
                 onClick={handleTogglePanel}

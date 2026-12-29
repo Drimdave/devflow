@@ -127,7 +127,7 @@ function ProNode({ data, id, selected }: NodeProps<Node<ProNodeData>>) {
                             <button
                                 onClick={(e) => e.stopPropagation()}
                                 aria-label={`Actions for ${data.label}`}
-                                className="nodrag rounded-lg p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100 data-[state=open]:opacity-100">
+                                className="nodrag rounded-lg p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-muted hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100 max-md:opacity-100 data-[state=open]:opacity-100">
                                 <MoreVertical className="h-4 w-4" />
                             </button>
                         </DropdownMenuTrigger>
@@ -191,7 +191,7 @@ function ProNode({ data, id, selected }: NodeProps<Node<ProNodeData>>) {
                 <>
                     <div className="h-8" aria-hidden />
                     {(["success","error"] as const).map((key,i)=><span key={key}>
-                        <Handle type="source" position={Position.Bottom} id={key} aria-label={i?"Error output":"Success output"}
+                        <Handle type="source" position={Position.Bottom} id={key} role="img" aria-label={i?"Error output":"Success output"}
                             className={cn(handleClass,i?"!left-[70%] !bg-amber-600":"!left-[30%] !bg-emerald-600")}/>
                         <span className={cn("absolute bottom-2 -translate-x-1/2 rounded-full px-2 py-0.5 text-[11px] font-semibold",i?"left-[70%] bg-amber-500/15 text-amber-800 dark:text-amber-300":"left-[30%] bg-emerald-500/10 text-emerald-800 dark:text-emerald-300")}>{i?"Error":"Success"}</span>
                     </span>)}

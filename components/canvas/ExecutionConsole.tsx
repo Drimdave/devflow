@@ -28,7 +28,7 @@ function StatusPill({ status }: { status: ExecutionConsoleProps["status"] }) {
         running: { label: "Running", cls: "bg-volt text-volt-foreground", icon: <Loader2 className="h-3 w-3 animate-spin" /> },
         success: { label: "Success", cls: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400", icon: <CheckCircle2 className="h-3 w-3" /> },
         uncertain: { label: "Outcome unknown", cls: "bg-amber-500/15 text-amber-800 dark:text-amber-300", icon: null },
-        recovered: { label: "Completed with handled errors", cls: "bg-amber-500/15 text-amber-700 dark:text-amber-300", icon: null },
+        recovered: { label: "Completed with handled errors", cls: "bg-amber-500/15 text-amber-800 dark:text-amber-300", icon: null },
         failed: { label: "Failed", cls: "bg-destructive/10 text-destructive", icon: <XCircle className="h-3 w-3" /> },
     }[status];
     return (
@@ -52,9 +52,9 @@ export default function ExecutionConsole({ isOpen, onClose, onOpen, onReviewRuns
     useEffect(() => {
         const onMove = (e: PointerEvent) => {
             if (!isDraggingRef.current) return;
-            const host = document.getElementById("execution-console")?.parentElement;
+            const host = document.getElementById("execution-console");
             const bottom = host ? host.getBoundingClientRect().bottom : window.innerHeight;
-            setHeight(Math.max(160, Math.min(bottom - e.clientY - 16, window.innerHeight * 0.7)));
+            setHeight(Math.max(160, Math.min(bottom - e.clientY, window.innerHeight * 0.7)));
         };
         const onUp = () => {
             if (!isDraggingRef.current) return;
@@ -74,7 +74,7 @@ export default function ExecutionConsole({ isOpen, onClose, onOpen, onReviewRuns
         return (
             <button
                 onClick={onOpen}
-                className="absolute bottom-[76px] left-1/2 z-20 flex -translate-x-1/2 sm:bottom-4 items-center gap-2 rounded-full border border-border bg-card py-2 pl-3.5 pr-4 text-sm font-medium shadow-card transition-transform hover:scale-[1.03]"
+                className="absolute bottom-[76px] left-1/2 z-20 flex w-max max-w-[96%] flex-wrap justify-center -translate-x-1/2 sm:bottom-4 items-center gap-2 rounded-full border border-border bg-card py-2 pl-3.5 pr-4 text-sm font-medium shadow-card transition-transform hover:scale-[1.03]"
             >
                 <Terminal className="h-4 w-4 text-muted-foreground" />
                 Execution logs
@@ -87,7 +87,7 @@ export default function ExecutionConsole({ isOpen, onClose, onOpen, onReviewRuns
         <div
             id="execution-console"
             style={{ height }}
-            className="absolute inset-x-4 bottom-4 z-40 flex flex-col overflow-hidden rounded-[22px] border border-border bg-card shadow-2xl sm:[body[data-node-panel=open]_&]:right-[352px]"
+            className="absolute inset-x-4 bottom-4 max-h-[calc(100%-24px)] [body:has([data-chat-launcher])_&]:bottom-[76px] [body:has([data-chat-launcher])_&]:max-h-[calc(100%-84px)] z-40 flex flex-col overflow-hidden rounded-[22px] border border-border bg-card shadow-2xl sm:[body[data-node-panel=open]_&]:right-[352px]"
         >
             {/* Resize grip */}
             <div
@@ -103,8 +103,8 @@ export default function ExecutionConsole({ isOpen, onClose, onOpen, onReviewRuns
             </div>
 
             {/* Header */}
-            <div className="flex shrink-0 items-center justify-between px-5 pb-3 pt-1">
-                <div className="flex min-w-0 items-center gap-3">
+            <div className="flex shrink-0 items-center justify-between px-3 sm:px-5 pb-3 pt-1">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                     <span className="text-sm font-semibold">Execution logs</span>
                     <StatusPill status={status} />
                     {logs.length > 0 && <span className="hidden sm:inline text-xs text-muted-foreground">{logs.length} events</span>}
@@ -113,14 +113,15 @@ export default function ExecutionConsole({ isOpen, onClose, onOpen, onReviewRuns
                     onClick={onClose}
                     type="button"
                     aria-label="Close execution logs"
-                    className="rounded-full p-2 transition-colors hover:bg-muted"
+                    className="shrink-0 rounded-full p-2 transition-colors hover:bg-muted"
                 >
                     <ChevronDown className="h-4 w-4 text-muted-foreground" />
                 </button>
             </div>
 
             {/* Logs */}
-            <div className="mx-3 mb-3 min-h-0 flex-1 overflow-y-auto rounded-2xl bg-[#0B0B0C] p-4 font-mono text-[13px]">
+            <div role="region" aria-label="Execution log entries" tabIndex={0}
+                className="mx-3 mb-3 min-h-0 flex-1 overflow-y-auto rounded-2xl bg-[#0B0B0C] p-4 font-mono text-[13px]">
                 {logs.length === 0 ? (
                     <div className="flex h-full flex-col items-center justify-center gap-1 text-zinc-400">
                         <Terminal className="mb-1 h-6 w-6" />

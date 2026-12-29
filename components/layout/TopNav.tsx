@@ -89,7 +89,7 @@ export default function TopNav({ currentView, onViewChange, onNewWorkflow }: Top
                 </DropdownMenu>
 
                 <button
-                    onClick={onNewWorkflow}
+                    aria-label="New workflow" onClick={onNewWorkflow}
                     className="flex h-10 items-center gap-1.5 rounded-full bg-volt px-4 text-sm font-semibold text-volt-foreground transition-transform hover:scale-[1.03] active:scale-95"
                 >
                     <Plus className="h-4 w-4" strokeWidth={2.5} />
