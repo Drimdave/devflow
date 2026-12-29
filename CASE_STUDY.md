@@ -1,97 +1,95 @@
-# DevFlow: case study
+# DevFlow | What a passing workflow test missed
 
-DevFlow is a workflow automation app. You describe what you want in plain English ("alert me in Slack when a deploy fails"), an AI draws the workflow as a graph of nodes, and you can run it for real: call a webhook, run on a schedule, query a database, send an email.
+I asked DevFlow to add a three-second delay before an HTTP request. The edited workflow would wait three seconds and then send the request. It passed the logic check.
 
-Stack: Next.js 16 (App Router), React 19, TypeScript, Tailwind, React Flow (`@xyflow/react`), Postgres on Neon, Better Auth, Groq for the AI.
+On the canvas, both steps had the same coordinates.
 
-> A note on how it was built: I used Claude Code as a pair programmer throughout (design iteration, implementation, a self-run QA pass, fixes). Product decisions, review and verification were mine. Delete this note if you'd rather not include it, but I'd keep it: it's true, and the testing story below is the part worth being proud of.
+The model had moved the HTTP step to make room for the delay. My code put it back. Each decision made sense in isolation. Together they put two steps at `(350, 170)`. Anyone trying to inspect the workflow would have to move one to see the other.
 
-## The problem I wanted to solve
+That bug changed how I test AI edits in [DevFlow](./README.md), a visual workflow builder I created. I now check what the model proposed, what the application accepted and where the steps ended up.
 
-Most "AI workflow builders" are demos. The AI draws a nice graph, you press Run, and a progress bar fills while nothing actually happens. I started from a working prototype that had exactly that problem: its execution engine was a random-delay simulation where every node succeeded.
+**Version note**
 
-The goal became: make the product honest. Anything that runs should really run, and anything that doesn't should say so.
+I tested the fixes below locally. The [public demo](https://devflow-delta-ruby.vercel.app) still runs the earlier build.
 
-## What it does
+## What I built
 
-| Area | What's real |
-|---|---|
-| **Generate** | Describe a workflow, get a graph. The AI prompt is built around the nodes the engine can actually execute, asks for the fewest nodes that do the job, and never invents emails, URLs or keys. |
-| **Run** | A real engine runs the graph: HTTP requests, If/Else, Filter, Switch (any number of named branches), Delay, JSON transform, AI steps, Slack and Discord messages, email through Resend, SQL on Neon Postgres. Values pass between nodes with `{{input.email}}`-style templates. |
-| **Triggers** | Manual, **webhook** (a secret URL per workflow), and **schedule** (cron, UTC). |
-| **Honesty** | A node with no real integration is badged **Simulated** and says why. A trigger DevFlow can't listen for (say Stripe) says so in its settings. A schedule says whether anything will actually fire it. |
-| **History** | Every run is saved with per-step results. Last 100 runs per workflow for 30 days, then deleted. |
-| **Credentials** | A vault for API keys and webhook URLs, encrypted at rest, referenced as `{{secrets.NAME}}`, never shown again, scrubbed from every log and result. |
-| **Product** | Landing page with a live demo, templates gallery, workflows list, runs history, settings, a Live/Paused switch, autosave and conflict detection. |
+I wanted someone to be able to describe an automation, inspect how it would work and change their mind about one step without rebuilding the rest. In my first prototype, every step waited briefly and reported success. It was easy to draw a convincing workflow and impossible to tell whether a message had gone anywhere.
 
-About 12,000 lines of TypeScript across 17 API routes, 32 components and 34 library modules, plus 1,000 lines of tests.
+I built a TypeScript execution engine and connected it to a React Flow editor. Supported steps can call services and send messages. Connectors that still simulate an action show **Simulated** in the run log. I kept them because they help people explore templates, at the cost of having to explain which steps are safe to test with real credentials.
 
-## Engineering decisions worth talking about
+I chose the scope, designed the execution and editing rules, and reviewed the implementation and test results. I used AI coding assistants for implementation, test scaffolding, evaluation tooling and code review.
 
-**1. The engine is plain TypeScript with no framework imports.**
-It lives in `lib/engine/` and runs the same code in the editor's Run button, the public webhook, and the scheduler. Because it has no dependencies on Next.js it's tested directly (compile with `tsc`, run with `node --test`; no test framework to install). Conditions and templates never use `eval`: there is a small hand-written parser for `a > 5 && (b == "x" || !c)`, and it throws a readable error on anything it doesn't understand instead of guessing "yes".
+## Where I put the checks
 
-**2. Running user-defined HTTP requests on your own server is dangerous, so the HTTP client is defensive.**
-Users type URLs and the server fetches them. That's a classic SSRF risk (server-side request forgery). The client resolves DNS itself and checks every address at connect time, follows redirects manually and re-checks each hop, strips credentials and request bodies on cross-host redirects, caps response size and time, and parses IPv6 down to bytes so tricks like `[::ffff:127.0.0.1]`, NAT64 and 6to4 can't reach localhost or cloud metadata addresses.
+**When a user asks for an edit.** I use a set of operations on the existing workflow. Replacing an email step with Slack, for example, should preserve the step’s identity and its incoming branch. Regenerating the entire graph makes it too easy to rewrite an unrelated branch. DevFlow applies the proposed changes together and [validates the result](./lib/ai/graph.ts) before the editor receives it. A cycle, a missing branch or a reference to a later step can invalidate the whole edit.
 
-**3. A credentials vault needs more than encryption.**
-Values are AES-256-GCM encrypted. But encryption doesn't stop a workflow from sending a secret somewhere it shouldn't, so: credentials may only be used in nodes that send data out; when a request uses one, the destination host must be fixed in the node, never taken from incoming data (otherwise a webhook caller could point your API key at their own server); outputs are scrubbed before later nodes can read them; and the scrubber knows the URL-encoded, form-encoded and base64 spellings of each value.
+**Before spending another model call.** The [assistant](./lib/ai/assistant.ts) can ask which Slack step to change or flag a schedule below the five-minute minimum. If a generated graph fails validation, the [generation loop](./lib/ai/generate.ts) allows one repair attempt. A provider outage follows a separate error path. Asking a model to rewrite its answer won’t fix an outage.
 
-**4. A real scheduler on infrastructure that has no timers.**
-Serverless functions can't run a clock, so a secured endpoint (`/api/cron/tick`) runs whatever is due and *anything* can call it every minute. Overlapping calls are safe: due workflows are claimed with an atomic `UPDATE ... WHERE next_run_at <= now()`, so two simultaneous calls run a workflow exactly once (tested with two real concurrent calls). A heartbeat table lets the editor say "scheduler last checked in 12 minutes ago" rather than pretend.
+**When the workflow runs.** The editor, webhook endpoint and scheduler share the [same engine](./lib/engine/run.ts). The editor streams progress, while a scheduled run can finish with no browser open. I keep credentials in an encrypted vault and use named references in the graph. For generated HTTP steps that use credentials, the destination must be a fixed HTTPS host. A field from an incoming webhook shouldn’t get to decide where a key goes.
 
-**5. Shared state lives in Postgres, not in memory.**
-Rate limits (runs, webhooks, AI chat, emails, a public demo that spends AI credits) use an atomic upsert in Postgres. The old in-memory limiter gave every serverless instance its own allowance and reset on every cold start. I proved the new one works by exhausting a limit, restarting the server, and checking it still held.
+A fixed hostname alone doesn’t tell me where a request will land. DevFlow [checks the resolved address](./lib/engine/safe-fetch.ts) when it connects and checks again after a redirect. It also [masks saved credentials](./lib/engine/redact.ts) in run logs, including common encoded forms. Values shorter than six characters are excluded because matching them can hide ordinary text.
 
-**6. Data-loss paths are a product bug, not an edge case.**
-Saves carry a version and the server rejects stale writes (HTTP 409) with a "load latest / overwrite / cancel" choice. Anything that would replace the canvas asks first (Keep editing / Discard / Save & continue). Closing the tab warns. Autosave is opt-in because saved changes go live for webhooks.
+## Fixing the overlap
 
-## I tested it like a hostile user
+I kept the rule that an edit should leave existing steps where the user put them. I changed [how new steps find space](./lib/ai/layout.ts).
 
-Late in the project I ran a deliberate QA pass in the role of a senior QA engineer, about 150 probes: cross-account access, injection, oversized and malformed input, engine fuzzing, SSRF address tricks, accessibility audits, phone-width layouts and load behaviour. It found real problems, which I then fixed in three batches:
+| Step | Model proposal | After restoring the original step | After the fix |
+| --- | --- | --- | --- |
+| HTTP request | (350, 340) | (350, 170) | (350, 170) |
+| New delay | (350, 170) | (350, 170) | (680, 170) |
 
-- **A critical SSRF bypass** in the HTTP client (IPv4-mapped IPv6). My own unit tests had missed it because they only used the common spelling. It's now covered by tests for every address form.
-- **Secrets leaking in encoded form** into stored run output.
-- **Silent wrong answers:** an unparseable condition quietly took the "Yes" branch; two triggers both fired and overwrote each other's data.
-- **Silent data loss:** switching workflows discarded unsaved edits; two tabs overwrote each other.
-- **Unbounded cost and storage:** no rate limit on the AI chat, saves accepting any size, a list endpoint that returned every full graph (2.9 MB, 3.7 s), run history that grew forever.
-- **Vulnerable dependencies:** two critical advisories (Next.js and Better Auth), fixed by upgrading, plus an unused package carrying a SQL-injection advisory that I removed.
+The editor now reserves space for existing steps first. If a new step lands in occupied space, it tries nearby columns on the same row. That keeps the HTTP request in place and gives the delay its own spot.
 
-Things that held up: every private route returned 401 signed out; twelve cross-account attempts to read, edit, delete or run another user's workflows, runs and credentials all returned 404; stored HTML and script in names never executed; no horizontal overflow on any page at phone width.
+The check uses a grid approximation. Two distinct positions can still produce a poor layout if a long label changes a card’s height. I’d want to see those cases in a browser before claiming the layout is solved.
 
-The suite is now **110 tests** covering the engine (templates, conditions, branching, triggers, redaction, SSRF, database safety), cron maths, validation, rate limiting, password policy, lockout rules, environment checks and run retention.
+## What happens when the service goes down?
 
-## Auth and production readiness
+Another test asked for a status check every ten minutes and a Slack alert if the status differed from 200. The model got the timing right and connected the alert. It left the other branch empty.
 
-- Passwords: 10+ characters, common and decorated passwords blocked, strength meter that explains *why*, enforced on the client and the server.
-- Brute force: 8 wrong guesses lock one account from one address for 15 minutes (the real owner elsewhere is unaffected), plus a per-address limiter stored in the database.
-- Email verification and password reset exist when an email provider is configured; sign-up then stops revealing which addresses are registered.
-- Security headers (CSP, frame denial, nosniff, referrer policy, HSTS in production), `HttpOnly` + `SameSite=Lax` cookies.
-- A canonical idempotent `db/schema.sql` (verified identical to the live database), a migration command, startup config validation that refuses to boot with a clear message, a health endpoint, `.env.example`, Vercel region pinning, a scheduler workflow, Privacy and Terms pages, and a step-by-step `DEPLOYMENT.md`.
+I require both paths of an If/Else step to be explicit. For [this narrow pattern](./lib/ai/alerts.ts), DevFlow now adds a **No alert** step that returns the status as JSON. The rule only applies to a new four-step scheduled GET with a Slack or Discord alert and no requested alternative. I kept it narrow because silence would be the wrong choice if the user had asked for a second action.
 
-## Design
+That fixed the missing branch. Testing the HTTP step exposed a bigger limitation.
 
-Light theme with black as the action colour and one lime accent, a floating-panel layout with a collapsing sidebar, and node cards that carry their own status (running, succeeded, simulated, skipped, failed). The editor is responsive down to phone width. Landing page JavaScript is about 229 KB gzipped because the editor is lazy-loaded behind it.
+| Simulated HTTP outcome | What the engine did |
+| --- | --- |
+| 200 | Took the quiet path. |
+| 201 | Reached the alert step because 201 differs from 200. |
+| 400, 429, 500, 503 or timeout | Stopped before the condition could run. |
 
-## Honest limits
+The person who asked for this workflow would probably care most about the 503. That’s precisely the case where Slack stays silent. DevFlow now explains this limitation. I wouldn’t use this workflow as an outage monitor.
 
-I'd rather list these than have someone find them:
+## How I measured reliability
 
-- **Deployed on Vercel (https://devflow-delta-ruby.vercel.app).** Verified locally and with a production build; a live smoke test confirmed sign-up, AI generation and saving.
-- **Email is built but untested against a real provider.** It was tested end to end with a dev-only console mailer.
-- **Scheduled runs** are UTC only, at least five minutes apart, and need an external caller. GitHub Actions alone is not enough: I measured its scheduled runs on this repo at 3 to 10 hours apart, so a per-minute caller such as cron-job.org is the real answer. A run lost to a scheduler error is recorded as failed but not retried (a retry could send an email twice), and a function killed mid-run leaves no record.
-- **Integrations are narrow by design:** database steps work on Neon only, email goes through Resend only, messages through Slack and Discord webhooks. Everything else is clearly marked simulated.
-- A password reset or sign-out can take up to five minutes to end an already-open session (a deliberate speed trade-off from a session cache).
-- Seven `npm audit` findings remain, all in Tailwind 3's build tooling (they never run in production); fixing them means the Tailwind 4 upgrade.
-- **AI output is only lightly validated.** The generator checks that the model returned JSON with `nodes` and `edges` arrays and nothing more: provider names, unique ids and edge targets are not verified. The engine is defensive, so bad output fails visibly, but it can reach the canvas.
-- **The AI generation itself has no automated tests.** The 110 tests cover the engine, infrastructure, scheduler failure paths and the credential-hint helpers. Generated graphs were checked by hand.
-- **`app/ClientPage.tsx` is one very large file** (about 900 lines) that should be split into hooks and components.
-- The Privacy Policy and Terms are accurate drafts from what the code does, not legal advice.
+I compared four models on the same 20 prompts, split evenly across generation, editing, branching and invalid requests. I kept one graded result per model and prompt, for 80 results in all.
 
-## What I'd do next
+| Model | Generate /5 | Edit /5 | Branch /5 | Invalid /5 | Strict total | Median response |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Qwen 3.8 27B | 5 | 4 | 5 | 2 | 16/20 | 2.043 s |
+| Gemini Helium | 5 | 4 | 4 | 2 | 15/20 | 38.791 s |
+| GPT-OSS 120B | 4 | 2 | 3 | 0 | 9/20 | 1.209 s |
+| GPT-OSS 20B | 4 | 2 | 3 | 0 | 9/20 | 0.729 s |
 
-1. Tailwind 4 upgrade (clears the remaining audit findings).
-2. Per-credential host allow-lists, so a saved key can only ever be sent to the hosts it's meant for.
-3. More real integrations (Google Sheets, GitHub) behind OAuth.
-4. Retry and error-handling branches in the engine.
-5. Error monitoring on a deployed instance.
+Three provider JSON errors and two empty Gemini responses counted as misses. The medians include empty responses and exclude transport failures, provider JSON errors, retry attempts and waiting between attempts.
+
+One answer could erase Qwen’s lead. Gemini declined an unsafe request and explained both risks, but the checker missed its wording. Giving it credit would tie the top two at 16/20. I kept the original scores and chose Qwen for a smaller follow-up. Every model struggled with invalid requests, which gave me a stronger reason to improve how the app asks for clarification.
+
+### Five live requests, then an offline replay
+
+On five later Qwen requests, **3/5** raw answers passed and **4/5** passed the application logic checks. The delay counted as a logic pass despite the overlap. The missing branch blocked the fifth workflow.
+
+After the two fixes, I replayed the **same five saved answers** locally. All five passed the application checks and had distinct node positions. The model’s original score stayed at 3/5. This replay measured how my code handled known answers. Fresh requests could still expose different failures.
+
+The broader [offline suite](./README.md#offline-checks) passed 544 checks, including 60 workflow scenarios. Those checks cover known behaviour. They don’t estimate the chance that a new user’s prompt will work.
+
+## What I’d build next
+
+I added an [opt-in error path](./lib/engine/recovery.ts) to the local engine. In an offline test, a 503 reached the stubbed alert once and skipped the success step. The engine returned `recovered` and the history record kept the failed request. The original workflow still stops on failure unless someone configures that path. I then tested a request that returned 503 twice. When the third attempt succeeded, the workflow sent one success message to a stub. When it failed, the workflow sent one alert instead. The local editor now shows both paths and lets users choose a retry limit. I verified the settings with an in-memory draft in Chromium.
+
+I used a scripted model response to test the review step. Discarding it kept the original three steps. Accepting it added the alert, and moving a node first invalidated the proposal.
+
+I saved the workflow to an in-memory Postgres database (PGlite), reloaded it in Chromium and saved it again. The retry limit, error branch and credential reference survived both saves. When the test endpoint returned three 503s, the workflow sent one alert to a simulated destination.
+
+Next I’d repeat the model comparison on unseen prompts. The question I care about is whether someone can come back to a workflow, change one thing and still trust the rest of it.
+
+[Back to DevFlow](./README.md) · [Evaluation harness](./evals/README.md) · [Regression tests](./evals/screen-regressions.test.mjs)
