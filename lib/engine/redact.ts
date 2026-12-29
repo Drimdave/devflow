@@ -18,22 +18,32 @@ export function makeRedactor(secrets: Record<string, string>) {
             encodeURIComponent(v).replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase()), // lower-case percent escapes
             Buffer.from(v, "utf8").toString("base64"),            // Basic-auth style
             Buffer.from(v, "utf8").toString("base64url"),
+            new URLSearchParams({ v }).toString().slice(2), // form encoding also escapes punctuation
         ];
         for (const f of forms) if (f.length >= MIN_SECRET_LENGTH) needles.add(f);
     }
     const list = [...needles].sort((a, b) => b.length - a.length);
     const str = (s: string) => list.reduce((acc, n) => acc.split(n).join(MASK), s);
+    // Work on decoded keys and values. Replacing text in serialized JSON can
+    // corrupt its syntax or miss a credential that has been escaped twice.
+    function scrub(value: unknown): unknown {
+        if (typeof value === "string") return str(value);
+        if (Array.isArray(value)) return value.map(scrub);
+        if (value && typeof value === "object")
+            return Object.fromEntries(Object.entries(value).map(([key, child]) => [str(key), scrub(child)]));
+        return value;
+    }
     return {
         str,
         any<T>(value: T): T {
             if (!list.length || value === undefined || value === null) return value;
             if (typeof value === "string") return str(value) as T;
             try {
-                return JSON.parse(str(JSON.stringify(value))) as T;
+                return scrub(JSON.parse(JSON.stringify(value))) as T;
             } catch {
-                return value;
+                // Circular or otherwise unserializable outputs cannot safely be forwarded.
+                return MASK as T;
             }
         },
     };
 }
-
