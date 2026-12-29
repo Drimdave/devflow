@@ -1,3 +1,4 @@
+import type { RunStatus } from "@/lib/engine/types";
 import { useState, useEffect, useRef } from "react";
 import { credentialHint, missingCredentialFromError } from "@/lib/credential-hints";
 import { Terminal, ChevronDown, CheckCircle2, XCircle, Loader2, GripHorizontal } from "lucide-react";
@@ -6,6 +7,7 @@ import { cn } from "@/lib/utils";
 export interface LogEvent {
     id: string;
     timestamp: Date;
+    reviewRuns?: boolean;
     nodeId?: string;
     message: string;
     type: "info" | "success" | "error" | "warning";
@@ -16,7 +18,8 @@ interface ExecutionConsoleProps {
     onClose: () => void;
     onOpen?: () => void;
     logs: LogEvent[];
-    status: "idle" | "running" | "success" | "failed";
+    onReviewRuns?: () => void;
+    status: "idle" | "running" | "uncertain" | RunStatus;
 }
 
 function StatusPill({ status }: { status: ExecutionConsoleProps["status"] }) {
@@ -24,6 +27,8 @@ function StatusPill({ status }: { status: ExecutionConsoleProps["status"] }) {
         idle: { label: "Ready", cls: "bg-muted text-muted-foreground", icon: null },
         running: { label: "Running", cls: "bg-volt text-volt-foreground", icon: <Loader2 className="h-3 w-3 animate-spin" /> },
         success: { label: "Success", cls: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400", icon: <CheckCircle2 className="h-3 w-3" /> },
+        uncertain: { label: "Outcome unknown", cls: "bg-amber-500/15 text-amber-800 dark:text-amber-300", icon: null },
+        recovered: { label: "Completed with handled errors", cls: "bg-amber-500/15 text-amber-700 dark:text-amber-300", icon: null },
         failed: { label: "Failed", cls: "bg-destructive/10 text-destructive", icon: <XCircle className="h-3 w-3" /> },
     }[status];
     return (
@@ -34,7 +39,7 @@ function StatusPill({ status }: { status: ExecutionConsoleProps["status"] }) {
     );
 }
 
-export default function ExecutionConsole({ isOpen, onClose, onOpen, logs, status }: ExecutionConsoleProps) {
+export default function ExecutionConsole({ isOpen, onClose, onOpen, onReviewRuns, logs, status }: ExecutionConsoleProps) {
     const endOfLogsRef = useRef<HTMLDivElement>(null);
     const [height, setHeight] = useState(280);
     const isDraggingRef = useRef(false);
@@ -102,7 +107,7 @@ export default function ExecutionConsole({ isOpen, onClose, onOpen, logs, status
                 <div className="flex min-w-0 items-center gap-3">
                     <span className="text-sm font-semibold">Execution logs</span>
                     <StatusPill status={status} />
-                    {logs.length > 0 && <span className="text-xs text-muted-foreground">{logs.length} events</span>}
+                    {logs.length > 0 && <span className="hidden sm:inline text-xs text-muted-foreground">{logs.length} events</span>}
                 </div>
                 <button
                     onClick={onClose}
@@ -141,7 +146,13 @@ export default function ExecutionConsole({ isOpen, onClose, onOpen, logs, status
                                     {log.nodeId && (
                                         <span className="mr-2 rounded bg-white/10 px-1.5 py-0.5 text-[11px] text-zinc-400">{log.nodeId.slice(0, 14)}</span>
                                     )}
-                                    {log.message}
+                                    <span role={log.id === "outcome" ? "alert" : undefined}>{log.message}</span>
+                                    {log.reviewRuns && onReviewRuns && (
+                                        <button type="button" onClick={onReviewRuns}
+                                            className="mt-2 block rounded-full border border-amber-300 px-3 py-1.5 font-sans text-xs font-semibold text-amber-200">
+                                            View runs
+                                        </button>
+                                    )}
                                     {(() => {
                                         const missing = log.type === "error" ? missingCredentialFromError(log.message) : null;
                                         // The engine reports the same failure on the node and again for the run: offer the button once

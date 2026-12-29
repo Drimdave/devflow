@@ -1,9 +1,12 @@
 "use client";
 
+import { observeRun } from "@/lib/run-stream";
+import type { RunStatus } from "@/lib/engine/types";
 import type { NodeRunStatus, NodeRunResult } from "@/lib/run-types";
 import { useState, useCallback, useRef, useEffect } from "react";
 import { cn } from "@/lib/utils";
 import { PanelLeft } from "lucide-react";
+import { routeIssue } from "@/lib/http-editor";
 import WorkflowCanvas from "@/components/canvas/WorkflowCanvas";
 import Sidebar, { SidebarView } from "@/components/layout/Sidebar";
 import Header from "@/components/layout/Header";
@@ -40,6 +43,10 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
   const [savedWorkflowId, setSavedWorkflowId] = useState<string | null>(initId);
   const [sidebarRefreshKey, setSidebarRefreshKey] = useState(0);
   const [chatResetKey, setChatResetKey] = useState(0);
+  const resetChat = () => {
+    setIsGenerating(false);
+    setChatResetKey(k => k + 1);
+  };
   const [showDashboard, setShowDashboard] = useState(initIsHome && !initId);
   const [sidebarView, setSidebarView] = useState<SidebarView>(
     initialSlug && initialSlug[0] === "templates" ? "templates" :
@@ -68,7 +75,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
   }, [libraryCollapsed, setCollapsedPersist]);
 
   const [executionLogs, setExecutionLogs] = useState<LogEvent[]>([]);
-  const [executionStatus, setExecutionStatus] = useState<"idle" | "running" | "success" | "failed">("idle");
+  const [executionStatus, setExecutionStatus] = useState<"idle" | "running" | "uncertain" | RunStatus>("idle");
   const [isConsoleOpen, setIsConsoleOpen] = useState(false);
   const [nodeExecutionStates, setNodeExecutionStates] = useState<Record<string, NodeRunStatus>>({});
   const [nodeResults, setNodeResults] = useState<Record<string, NodeRunResult>>({});
@@ -283,7 +290,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
       setLastSaved(new Date(wf.updated_at));
       setHasUnsavedChanges(false);
       showToast(`Loaded "${wf.name}"`, "success");
-      setChatResetKey((k) => k + 1);
+      resetChat();
     } catch (error) {
       console.error("Load failed:", error);
       fail("failed");
@@ -339,7 +346,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
     setLastSaved(null);
     setWorkflowName("Untitled Workflow");
     setHasUnsavedChanges(false);
-    setChatResetKey((k) => k + 1);
+    resetChat();
     resetExecution();
     showToast("New workflow created", "success");
   }, [resetExecution]);
@@ -359,7 +366,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
     setLastSaved(null);
     setWorkflowName(template.name);
     setHasUnsavedChanges(true);
-    setChatResetKey((k) => k + 1);
+    resetChat();
     resetExecution();
     showToast(`Loaded "${template.name}"`, "success");
   }, [resetExecution]);
@@ -451,7 +458,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
       setLastSaved(null);
       setWorkflowName("Untitled Workflow");
       setHasUnsavedChanges(false);
-      setChatResetKey((k) => k + 1);
+      resetChat();
     }
   }, [savedWorkflowId, resetExecution]);
 
@@ -573,7 +580,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
       setLastSaved(null);
       setWorkflowName("Untitled Workflow");
       setHasUnsavedChanges(false);
-      setChatResetKey((k) => k + 1);
+      resetChat();
       setSidebarRefreshKey((k) => k + 1);
       showToast("Workflow deleted", "error");
     } catch {
@@ -590,6 +597,8 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
       return;
     }
 
+    const issue = !nodeIdToRun && routeIssue(state.nodes, state.edges);
+    if (issue) { showToast(issue, "error"); return; }
     if (runningRef.current) {
       showToast("A run is already in progress", "error");
       return;
@@ -611,79 +620,45 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
     setNodeExecutionStates(initialNodeStates);
 
     try {
-      const res = await fetch("/api/execute", {
+      const outcome = await observeRun(() => fetch("/api/execute", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
         body: JSON.stringify({ ...state, nodeIdToRun, workflowId: savedWorkflowId ?? undefined }),
-      });
-
-      if (!res.ok) throw new Error("Failed to start execution");
-
-      const reader = res.body?.getReader();
-      if (!reader) throw new Error("No reader stream");
-
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done || stale()) break;
-
-        buffer += decoder.decode(value, { stream: true });
-
-        const parts = buffer.split('\n\n');
-        buffer = parts.pop() || ""; // keep the last incomplete chunk
-
-        for (const part of parts) {
-          const lines = part.split('\n');
-          let eventType = "message";
-          let eventData = "";
-
-          for (const line of lines) {
-            if (line.startsWith('event: ')) eventType = line.substring(7);
-            else if (line.startsWith('data: ')) eventData = line.substring(6);
-          }
-
-          if (eventData && !stale()) {
-            try {
-              const data = JSON.parse(eventData);
-              const logId = Math.random().toString(36).substring(7);
-
-              if (["log", "info", "error", "success"].includes(eventType)) {
-                setExecutionLogs(prev => [...prev, {
-                  id: logId,
-                  timestamp: new Date(),
-                  nodeId: data.nodeId,
-                  message: data.message,
-                  type: (eventType === "log" ? data.type : eventType) as any
-                }]);
-              } else if (eventType === "workflow-complete") {
-                setExecutionStatus(data.status);
-              } else if (eventType === "node-started") {
-                setNodeExecutionStates(prev => ({ ...prev, [data.nodeId]: "running" }));
-              } else if (eventType === "node-finished") {
-                setNodeExecutionStates(prev => ({ ...prev, [data.nodeId]: data.status }));
-                if (data.result) setNodeResults(prev => ({ ...prev, [data.nodeId]: data.result }));
-              }
-            } catch (e) {
-              console.error("Failed to parse SSE data", e);
-            }
+      }), stale, !!savedWorkflowId, event => {
+        if (event.type === "log") {
+          setExecutionLogs(prev => [...prev, {
+            id: String(prev.length), timestamp: new Date(), nodeId: event.nodeId,
+            message: event.message, type: event.level
+          }]);
+        } else {
+          const status = event.type === "start" ? "running" : event.status;
+          setNodeExecutionStates(prev => ({ ...prev, [event.nodeId]: status }));
+          if (event.type === "finish" && event.result) {
+            const result = event.result;
+            setNodeResults(prev => ({ ...prev, [event.nodeId]: result }));
           }
         }
+      });
+      if (!outcome || stale()) return;
+      setExecutionStatus(outcome.status);
+      setNodeExecutionStates(prev => {
+        const next = { ...prev };
+        for (const id in next) if (next[id] === "running") next[id] = "idle";
+        return next;
+      });
+      const warning = outcome.warning;
+      if (warning) {
+        setIsConsoleOpen(true);
+        setExecutionLogs(prev => [...prev, {
+          id: "outcome", timestamp: new Date(), message: warning,
+          type: outcome.rejected ? "error" : "warning", reviewRuns: !!savedWorkflowId && !outcome.rejected
+        }]);
       }
-    } catch (error) {
-      if (stale() || (error as Error)?.name === "AbortError") return; // the workflow was switched while running
-      console.error(error);
-      setExecutionStatus("failed");
-      setExecutionLogs(prev => [...prev, {
-        id: "err", timestamp: new Date(), message: "Failed to connect to execution engine", type: "error"
-      }]);
     } finally {
-      // Always free the Run button, even if the stream ended without a final "complete" event
       if (!stale()) {
         runningRef.current = false;
-        setExecutionStatus((prev) => (prev === "running" ? "failed" : prev));
+        runAbortRef.current = null;
       }
     }
   }, [savedWorkflowId]);
@@ -870,6 +845,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
                 onClose={() => setIsConsoleOpen(false)}
                 onOpen={() => setIsConsoleOpen(true)}
                 logs={executionLogs}
+                onReviewRuns={() => handleViewChange("runs")}
                 status={executionStatus}
               />
             </div>

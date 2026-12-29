@@ -1,5 +1,6 @@
 "use client";
 
+import type { RunStatus } from "@/lib/engine/types";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -13,8 +14,8 @@ interface RunRow {
     id: string;
     workflow_id: string;
     workflow_name: string | null;
-    status: "success" | "failed";
-    mode: "full" | "node" | "webhook";
+    status: RunStatus;
+    mode: "full" | "node" | "webhook" | "schedule";
     started_at: string;
     duration_ms: number;
     error: string | null;
@@ -26,7 +27,7 @@ interface RunDetail extends RunRow {
     steps_json: NodeRunResult[];
 }
 
-const MODE_LABEL: Record<RunRow["mode"], string> = { full: "Manual", node: "Single node", webhook: "Webhook" };
+const MODE_LABEL: Record<RunRow["mode"], string> = { full: "Manual", node: "Single node", webhook: "Webhook", schedule: "Scheduled" };
 
 const STEP_STYLES: Record<NodeRunResult["status"], { label: string; dot: string; chip: string }> = {
     success: { label: "Succeeded", dot: "bg-emerald-500", chip: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" },
@@ -47,6 +48,11 @@ function timeAgo(dateString: string): string {
 const duration = (ms: number) => (ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`);
 
 function StatusPill({ status }: { status: RunRow["status"] }) {
+    if (status === "recovered") return (
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-500 text-black" title="Completed with handled errors">
+            <AlertCircle className="h-4 w-4" />
+        </span>
+    );
     return status === "success" ? (
         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white" title="Succeeded"><Check className="h-3.5 w-3.5" strokeWidth={3} /></span>
     ) : (
@@ -109,7 +115,7 @@ export default function RunsPage({ onOpenWorkflow, onBrowseWorkflows }: RunsPage
     const [runs, setRuns] = useState<RunRow[] | null>(null);
     const [error, setError] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
-    const [status, setStatus] = useState<"all" | "success" | "failed">("all");
+    const [status, setStatus] = useState<"all" | RunStatus>("all");
     const [workflow, setWorkflow] = useState("all");
     const [openId, setOpenId] = useState<string | null>(null);
     const [clearing, setClearing] = useState(false);
@@ -178,7 +184,7 @@ export default function RunsPage({ onOpenWorkflow, onBrowseWorkflows }: RunsPage
                 {runs && runs.length > 0 && (
                     <div className="mb-5 flex flex-wrap items-center gap-3">
                         <div className="flex items-center gap-1 rounded-full bg-muted p-1">
-                            {([["all", "All"], ["success", "Succeeded"], ["failed", failedCount ? `Failed (${failedCount})` : "Failed"]] as const).map(([v, label]) => (
+                            {([["all", "All"], ["success", "Succeeded"], ["recovered", "Recovered"], ["failed", failedCount ? `Failed (${failedCount})` : "Failed"]] as const).map(([v, label]) => (
                                 <button key={v} onClick={() => setStatus(v)} className={cn("h-8 rounded-full px-3.5 text-sm font-medium transition-colors", status === v ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}>
                                     {label}
                                 </button>
@@ -237,7 +243,7 @@ export default function RunsPage({ onOpenWorkflow, onBrowseWorkflows }: RunsPage
                                     <div className="min-w-0 flex-1">
                                         <p className="truncate font-medium">{r.workflow_name ?? "Deleted workflow"}</p>
                                         <p className="mt-0.5 truncate text-sm text-muted-foreground">
-                                            {r.status === "failed" && r.error ? r.error : `${r.step_count} steps${r.simulated_count ? ` · ${r.simulated_count} simulated` : ""}`}
+                                            {r.status === "recovered" ? "Completed with handled errors" : r.status === "failed" && r.error ? r.error : `${r.step_count} steps${r.simulated_count ? ` · ${r.simulated_count} simulated` : ""}`}
                                         </p>
                                     </div>
                                     <span className="hidden rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground sm:inline">{MODE_LABEL[r.mode] ?? r.mode}</span>
