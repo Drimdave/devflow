@@ -22,20 +22,20 @@
     "@vercel/analytics": "^2.0.1",
     "@xyflow/react": "^12.12.0",
     "autoprefixer": "^10.4.24",
-    "better-auth": "^1.6.33",
+    "better-auth": "^1.7.32",
     "clsx": "^2.1.1",
     "framer-motion": "^12.34.3",
     "geist": "^1.7.0",
     "groq-sdk": "^0.37.0",
     "lucide-react": "^0.563.0",
-    "next": "^16.3.8",
+    "next": "^16.5.3",
     "pg": "^8.18.0",
     "postcss": "^8.5.6",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "tailwind-merge": "^3.4.0",
     "tailwindcss": "^3.4.1",
-    "zod": "^4.3.6"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^20",

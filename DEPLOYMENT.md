@@ -120,9 +120,12 @@ Check stored workflows before restoring an older runner. Earlier builds treat HT
 3. Prefer a forward fix that keeps the current runner. If rolling back is unavoidable, keep incompatible workflows isolated from every execution path. If that is impossible, keep execution offline.
 4. Replay a successful request and a failed request with test destinations. Verify the exact branch and delivery count, then restore callers in stages. Never replay production deliveries just to check them.
 
+## Checking dependencies before release
+
+Use `npm ci` to install the versions in the lockfile. Run `npm audit` for the full dependency tree and `npm audit --omit=dev` for packages installed without development dependencies. The advisory database changes over time, so check both reports again before deploying. Review the lockfile diff and repeat the [offline checks](./README.md#offline-checks) and production build after updates.
+
 ## Known limits
 
 - Scheduled runs are UTC only and at least 5 minutes apart.
 - Revoked sessions stop working at the next server check. An open tab may still show the previous screen until it checks again.
 - Workflows can query **Neon** databases only, and send email through **Resend** only.
-- The remaining `npm audit` findings are in Tailwind 3's build tooling; they never run in production and need the Tailwind 4 upgrade.
