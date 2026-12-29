@@ -31,7 +31,7 @@ function StatusPill({ status }: { status: ExecutionConsoleProps["status"] }) {
         simulated: { label: "Simulated", cls: "bg-amber-500/15 text-amber-800 dark:text-amber-300", icon: null },
         partial: { label: "Partially simulated", cls: "bg-amber-500/15 text-amber-800 dark:text-amber-300", icon: null },
         recovered: { label: "Completed with handled errors", cls: "bg-amber-500/15 text-amber-800 dark:text-amber-300", icon: null },
-        failed: { label: "Failed", cls: "bg-destructive/10 text-destructive", icon: <XCircle className="h-3 w-3" /> },
+        failed: { label: "Failed", cls: "bg-destructive/10 text-red-900 dark:text-red-300", icon: <XCircle className="h-3 w-3" /> },
     }[status];
     return (
         <span className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold", map.cls)}>

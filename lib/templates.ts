@@ -40,7 +40,7 @@ export const TEMPLATES: Template[] = [
         description: "Summarise a lead with Groq and notify sales for companies with 500 or more employees.",
         prompt: "Summarise incoming leads and send enterprise briefs to Slack",
         landing: { role: "Sales", title: "Qualify new leads" },
-        setup: "Groq required. Enterprise leads also need SLACK_WEBHOOK.",
+        setup: "Groq for summaries. Slack for enterprise alerts.",
         graph: graph("AI lead qualification", [
             ["n1","trigger","New lead","Webhook with company and employee count","webhook"],
             ["n2","action","Normalise lead","Keep only company and headcount","json"],
@@ -61,7 +61,7 @@ export const TEMPLATES: Template[] = [
         description: "Route tickets by priority. Try a normal ticket locally without credentials.",
         prompt: "Route urgent tickets to Discord and sort other tickets into queues",
         landing: { role: "Support", title: "Route incoming tickets" },
-        setup: "Local sample ready. Urgent tickets need DISCORD_WEBHOOK.",
+        setup: "No keys for normal tickets. Discord for urgent ones.",
         graph: graph("Support ticket router", [
             ["n1","trigger","New ticket","Webhook with subject and priority","webhook"],
             ["n2","logic","Switch priority","Urgent, normal or other","switch"],
@@ -81,7 +81,7 @@ export const TEMPLATES: Template[] = [
         description: "Check an endpoint every five minutes, retry once on transient failures and report the outcome.",
         prompt: "Check an API every five minutes and route failures to an outage report",
         landing: { role: "Engineering", title: "Monitor an endpoint" },
-        setup: "Enter your own endpoint URL before running. No default network destination.",
+        setup: "Add a URL you control. The schedule runs only when live.",
         graph: graph("Endpoint health monitor", [
             ["n1","trigger","Every five minutes","Schedule · */5 * * * *","schedule"],
             ["n2","action","Check endpoint","HTTP GET · one retry","http"],
@@ -99,7 +99,7 @@ export const TEMPLATES: Template[] = [
         description: "Send requests of $100 or more to finance. Acknowledge smaller requests by email.",
         prompt: "Route refunds of at least $100 to Slack and email a receipt for smaller amounts",
         landing: { role: "Finance", title: "Triage refund requests" },
-        setup: "SLACK_WEBHOOK for $100 or more. RESEND_API_KEY and a recipient below $100.",
+        setup: "Slack for reviews. Resend for receipts.",
         graph: graph("Refund triage", [
             ["n1","trigger","Refund requested","Webhook with amount and email","webhook"],
             ["n2","logic","Needs review?","{{input.amount}} >= 100","if"],
@@ -116,7 +116,7 @@ export const TEMPLATES: Template[] = [
         name: "Issue alerts",
         category: "Engineering",
         previewOnly: true,
-        description: "Preview only. Post new GitHub issues to Slack, and log the non-bugs to a backlog sheet.",
+        description: "Post new GitHub issues to Slack, and log the non-bugs to a backlog sheet.",
         prompt: "Post new GitHub issues to Slack",
         graph: graph("Issue alerts", [
             ["n1", "trigger", "New issue", "GitHub · issues.opened", "github"],
@@ -130,7 +130,7 @@ export const TEMPLATES: Template[] = [
         name: "Morning digest",
         category: "Productivity",
         previewOnly: true,
-        description: "Preview only. Every morning, summarize your unread email with AI and DM yourself the highlights.",
+        description: "Every morning, summarize your unread email with AI and DM yourself the highlights.",
         prompt: "Summarize my emails with AI every morning",
         graph: graph("Morning digest", [
             ["n1", "trigger", "Every day, 8am", "Schedule · 0 8 * * *", "schedule"],
@@ -144,7 +144,7 @@ export const TEMPLATES: Template[] = [
         name: "Postgres to Sheets",
         category: "Data",
         previewOnly: true,
-        description: "Preview only. Hourly, copy new database rows into a Google Sheet and post the count to Slack.",
+        description: "Hourly, copy new database rows into a Google Sheet and post the count to Slack.",
         prompt: "Every hour, copy new Postgres rows into a Google Sheet and post a count to Slack",
         graph: graph("Postgres to Sheets", [
             ["n1", "trigger", "Every hour", "Schedule · 0 * * * *", "schedule"],
@@ -158,7 +158,7 @@ export const TEMPLATES: Template[] = [
         name: "Database sync",
         category: "Data",
         previewOnly: true,
-        description: "Preview only. Keep a destination database in step with a source on a schedule.",
+        description: "Keep a destination database in step with a source on a schedule.",
         prompt: "Every hour, sync updated records from PostgreSQL into MongoDB",
         graph: graph("Database sync", [
             ["n1", "trigger", "Every hour", "Schedule · 0 * * * *", "schedule"],
@@ -172,7 +172,7 @@ export const TEMPLATES: Template[] = [
         name: "Content pipeline",
         category: "Marketing",
         previewOnly: true,
-        description: "Preview only. Pull trending topics, draft a post with AI, review it, then publish.",
+        description: "Pull trending topics, draft a post with AI, review it, then publish.",
         prompt: "Fetch trending topics from an RSS feed, draft a blog post with AI, review it, and publish to WordPress",
         graph: graph("Content pipeline", [
             ["n1", "trigger", "Run manually", "Manual trigger", "manual"],

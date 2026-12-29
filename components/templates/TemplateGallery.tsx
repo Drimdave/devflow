@@ -6,6 +6,7 @@ import { motion } from "framer-motion";
 import { ArrowRight, ArrowUpRight, Search, X, Sparkles, SearchX } from "lucide-react";
 import { cn } from "@/lib/utils";
 import GraphThumb from "@/components/ui/graph-thumb";
+import TemplateSetup from "@/components/ui/TemplateSetup";
 import { TEMPLATES, type Template, type TemplateCategory } from "@/lib/templates";
 import { iconForNode, nodeKindStyles, normalizeKind } from "@/lib/node-visuals";
 
@@ -70,18 +71,10 @@ export default function TemplateGallery({ onUseTemplate }: TemplateGalleryProps)
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-                    className="mb-8 max-w-2xl"
+                    className="mb-4 max-w-2xl"
                 >
-                    <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground shadow-sm">
-                        <span className="h-1.5 w-1.5 rounded-full bg-volt ring-2 ring-volt/30" />
-                        {TEMPLATES.length} ready-made workflows
-                    </p>
-                    <h1 className="text-balance text-4xl font-semibold tracking-tight sm:text-5xl">
-                        Start from a <span className="highlight-volt">proven</span> pattern
-                    </h1>
-                    <p className="mt-4 text-lg text-muted-foreground">
-                        Check the setup details before running. Preview templates simulate every action.
-                    </p>
+                    <h1 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">Workflow templates</h1>
+                    <p className="mt-2 text-muted-foreground">Check what each workflow needs before you run it.</p>
                 </motion.header>
 
                 {/* Search + categories */}
@@ -106,14 +99,14 @@ export default function TemplateGallery({ onUseTemplate }: TemplateGalleryProps)
                         )}
                     </div>
 
-                    <div className="mt-4 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]" role="tablist" aria-label="Template categories">
+                    <div className="mt-4 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]" role="group" aria-label="Template categories">
                         {(["All", ...visibleCategories] as const).map((c) => {
                             const active = category === c;
                             return (
                                 <button
                                     key={c}
-                                    role="tab"
-                                    aria-selected={active}
+                                    type="button"
+                                    aria-pressed={active}
                                     onClick={() => setCategory(c)}
                                     className={cn(
                                         "flex shrink-0 items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium transition-all",
@@ -146,44 +139,39 @@ export default function TemplateGallery({ onUseTemplate }: TemplateGalleryProps)
                         </button>
                     </div>
                 ) : (
-                    <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                        {results.map((t, i) => {
-                            const tools = toolsOf(t);
+                    <div className="grid gap-5 sm:grid-cols-2">
+                        {[false, true].map(preview => {
+                          const cards = results.filter(t => !!t.previewOnly === preview);
+                          if (!cards.length) return null;
+                          return <section key={String(preview)} className="col-span-full grid gap-4 sm:grid-cols-2">
+                            <h2 className="col-span-full flex items-center gap-2 font-display text-xl font-semibold">
+                                {preview ? "Simulation examples" : "Workflows you can run"}
+                                <span className="text-sm font-normal text-muted-foreground">({cards.length})</span>
+                            </h2>
+                            {cards.map((t, i) => {
                             return (
                                 <motion.button
-                                    key={t.id}
-                                    layout
-                                    initial={{ opacity: 0, y: 14 }}
-                                    animate={{ opacity: 1, y: 0 }}
-                                    transition={{ delay: Math.min(i, 8) * 0.04, duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+                                    key={t.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
+                                    transition={{ delay: i * 0.04, duration: 0.25 }}
                                     onClick={() => setOpenId(t.id)}
-                                    className="group flex flex-col overflow-hidden rounded-3xl border border-border/70 bg-card text-left shadow-card transition-[transform,border-color] duration-300 hover:-translate-y-1 hover:border-foreground/20"
+                                    className="group flex min-w-0 flex-col overflow-hidden rounded-3xl border border-border bg-card text-left shadow-card transition-colors hover:border-foreground/40 focus-visible:outline-2"
                                 >
-                                    <div className="relative h-44 bg-muted/50 bg-dots-fine">
+                                    <div className="relative h-28 w-full bg-muted/50 bg-dots-fine sm:h-32">
                                         <GraphThumb graph={t.graph} />
-                                        <span className="absolute left-3 top-3 rounded-full bg-card/90 px-2.5 py-1 text-[11px] font-medium text-muted-foreground shadow-sm backdrop-blur">
-                                            {t.category}
-                                        </span>
                                     </div>
-                                    <div className="flex flex-1 flex-col p-5">
-                                        <div className="flex items-start justify-between gap-3">
-                                            <h2 className="font-display text-[17px] font-semibold leading-snug">{t.name}</h2>
-                                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground transition-colors group-hover:bg-volt group-hover:text-volt-foreground">
-                                                <ArrowUpRight className="h-4 w-4" />
-                                            </span>
+                                    <div className="flex w-full flex-1 flex-col p-5">
+                                        <div className="mb-2 flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                                            {t.category} · {t.graph.nodes.length} steps
+                                            <ArrowUpRight className="ml-auto h-4 w-4" aria-hidden />
                                         </div>
-                                        <p className="mt-1.5 line-clamp-2 flex-1 text-sm text-muted-foreground">{t.description}</p>
-                                    {t.setup && <p className="mt-2 text-xs text-muted-foreground">{t.setup}</p>}
-                                        <div className="mt-4 flex items-center justify-between">
-                                            <div className="flex items-center gap-1.5">
-                                                {tools.slice(0, 4).map((p) => <ToolDot key={p} provider={p} />)}
-                                                {tools.length > 4 && <span className="ml-0.5 text-xs text-muted-foreground">+{tools.length - 4}</span>}
-                                            </div>
-                                            <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{t.graph.nodes.length} nodes</span>
-                                        </div>
+                                        <span className="font-display text-lg font-semibold">{t.name}</span>
+                                        <p className="mt-1 flex-1 text-sm leading-5 text-muted-foreground">{t.description}</p>
+                                        <TemplateSetup template={t} />
                                     </div>
                                 </motion.button>
                             );
+                        })}
+                        </section>;
                         })}
                     </div>
                 )}
@@ -210,7 +198,7 @@ function PreviewBody({ template: t, onUse }: { template: Template; onUse: () => 
 
     return (
         <>
-            <div className="relative h-56 shrink-0 bg-muted/50 bg-dots-fine">
+            <div className="relative h-36 sm:h-48 shrink-0 bg-muted/50 bg-dots-fine">
                 <GraphThumb graph={t.graph} />
                 <Dialog.Close
                     aria-label="Close"
@@ -220,10 +208,11 @@ function PreviewBody({ template: t, onUse }: { template: Template; onUse: () => 
                 </Dialog.Close>
             </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-2 pt-5 sm:px-8">
+            <div tabIndex={0} role="region" aria-label="Template details" className="focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 min-h-0 flex-1 overflow-y-auto px-6 pb-2 pt-5 sm:px-8">
                 <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">{t.category} · {t.graph.nodes.length} nodes</p>
                 <Dialog.Title className="mt-1 font-display text-2xl font-semibold tracking-tight">{t.name}</Dialog.Title>
-                <Dialog.Description className="mt-2 text-muted-foreground">{t.description} {t.setup}</Dialog.Description>
+                <Dialog.Description className="mt-2 text-muted-foreground">{t.description}</Dialog.Description>
+                <TemplateSetup template={t} />
 
                 {tools.length > 0 && (
                     <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -278,14 +267,14 @@ function PreviewBody({ template: t, onUse }: { template: Template; onUse: () => 
             </div>
 
             <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/70 bg-card px-6 py-4 sm:px-8">
-                <Dialog.Close className="h-11 rounded-full px-5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground">
+                <Dialog.Close className="h-11 rounded-full px-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground">
                     Close
                 </Dialog.Close>
                 <button
                     onClick={onUse}
                     className="group flex h-11 items-center gap-2 rounded-full bg-foreground pl-6 pr-2 text-sm font-semibold text-background transition-transform hover:scale-[1.03] active:scale-95"
                 >
-                    Use this template
+                    {t.previewOnly ? "Open preview" : "Use this template"}
                     <span className="flex h-8 w-8 items-center justify-center rounded-full bg-volt text-volt-foreground transition-transform group-hover:translate-x-0.5">
                         <ArrowRight className="h-4 w-4" />
                     </span>

@@ -102,16 +102,13 @@ function ProNode({ data, id, selected }: NodeProps<Node<ProNodeData>>) {
                     <div className="flex items-center gap-1.5">
                         <span className="truncate text-sm font-semibold leading-tight text-foreground">{data.label}</span>
                     </div>
-                    <p className="mt-0.5 truncate text-xs text-muted-foreground">{subtitle || style.label}</p>
+                    <p className="mt-0.5 truncate text-xs text-muted-foreground">{(!status || status === "idle") && readiness !== "supported" ?
+                            <span className="font-medium text-amber-800 dark:text-amber-300">{readiness === "setup" ? "Setup required" : "Preview only"}</span>
+                            : subtitle || style.label}</p>
                 </div>
 
                 {/* Status / menu */}
                 <div className="flex shrink-0 items-center gap-1">
-                    {(!status || status === "idle") && readiness !== "supported" && (
-                        <span className="shrink-0 text-xs font-medium text-amber-800 dark:text-amber-300">
-                            {readiness === "setup" ? "Setup needed" : "Simulated"}
-                        </span>
-                    )}
                     {status === "running" && <Loader2 className="h-4 w-4 animate-spin text-foreground" />}
                     {status === "success" && (
                         <span className="flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-white">
@@ -119,7 +116,7 @@ function ProNode({ data, id, selected }: NodeProps<Node<ProNodeData>>) {
                         </span>
                     )}
                     {status === "simulated" && (
-                        <span title="Simulated: nothing external happened" className="rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-400">Simulated</span>
+                        <span title="Simulated: nothing external happened" className="rounded-full dark:bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold bg-amber-100 text-amber-900 dark:text-amber-400">Simulated</span>
                     )}
                     {status === "skipped" && (
                         <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">Skipped</span>
@@ -212,7 +209,7 @@ function ProNode({ data, id, selected }: NodeProps<Node<ProNodeData>>) {
                         Yes
                     </span>
                     <Handle type="source" position={Position.Bottom} id="false" className={cn(handleClass, "!left-[70%] !bg-destructive")} />
-                    <span className="absolute bottom-2 left-[70%] -translate-x-1/2 rounded-full bg-destructive/10 px-2 py-px text-[10px] font-semibold text-destructive">
+                    <span className="absolute bottom-2 left-[70%] -translate-x-1/2 rounded-full bg-destructive/10 px-2 py-px text-[10px] font-semibold text-red-900 dark:text-red-300">
                         No
                     </span>
                 </>

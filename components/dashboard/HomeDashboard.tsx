@@ -8,6 +8,7 @@ import { showToast } from "@/components/ui/Toast";
 import { useSession } from "@/lib/auth-client";
 import GraphThumb from "@/components/ui/graph-thumb";
 import { graphFromSaved } from "@/lib/demo-graph";
+import TemplateSetup from "@/components/ui/TemplateSetup";
 import { TEMPLATES } from "@/lib/templates";
 
 interface SavedWorkflow {
@@ -273,14 +274,14 @@ export default function HomeDashboard({ onLoadWorkflow, onNewWorkflow, onUseTemp
                 <section>
                     <div className="mb-5 flex items-baseline justify-between">
                         <h2 className="text-lg font-semibold tracking-tight">
-                            {hasWorkflows ? "Start from a template" : "Try a template to see it work"}
+                            {hasWorkflows ? "Start from a template" : "Choose a workflow"}
                         </h2>
                         <button onClick={() => onViewAllTemplates?.()} className="text-sm text-muted-foreground transition-colors hover:text-foreground">
                             View all →
                         </button>
                     </div>
 
-                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                         {featuredTemplates.map((t, i) => (
                             <motion.button
                                 key={t.name}
@@ -288,18 +289,18 @@ export default function HomeDashboard({ onLoadWorkflow, onNewWorkflow, onUseTemp
                                 onClick={() => onUseTemplateId(t.id)}
                                 className="group flex flex-col overflow-hidden rounded-3xl border border-border/70 bg-card text-left shadow-card transition-all duration-300 hover:-translate-y-1 hover:border-foreground/20"
                             >
-                                <div className="relative h-32 bg-muted/50 bg-dots-fine">
+                                <div className="relative h-28 w-full bg-muted/50 bg-dots-fine">
                                     <GraphThumb graph={t.graph} />
                                 </div>
-                                <div className="flex flex-1 flex-col p-4">
+                                <div className="flex w-full flex-1 flex-col p-4">
                                     <div className="flex items-start justify-between gap-2">
                                         <h3 className="font-display text-[15px] font-semibold text-foreground">{t.name}</h3>
                                         <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground transition-colors group-hover:bg-volt group-hover:text-volt-foreground">
                                             <ArrowUpRight className="h-3.5 w-3.5" />
                                         </span>
                                     </div>
-                                    <p className="mt-1 line-clamp-2 flex-1 text-sm text-muted-foreground">{t.description}</p>
-                                    {t.setup && <p className="mt-2 text-xs text-muted-foreground">{t.setup}</p>}
+                                    <p className="mt-1 flex-1 text-sm text-muted-foreground">{t.description}</p>
+                                    <TemplateSetup template={t} />
                                     <p className="mt-3 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{t.category} · {t.graph.nodes.length} nodes</p>
                                 </div>
                             </motion.button>

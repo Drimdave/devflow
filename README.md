@@ -42,7 +42,18 @@ Start with `100` to check the boundary. Change it to `99.99` to exercise the ema
 | Slack, Discord, Resend | Send through configured webhooks or the email API. |
 | Gmail, Google Sheets, Notion, GitHub, Stripe, MongoDB, RSS, WordPress | Simulated connectors. Some templates include these to illustrate a workflow. |
 
-Check the run log for **Simulated**. A missing webhook URL or email key can produce a simulation. A reference to an unknown secret can fail the step. A successful simulation gives no proof of delivery.
+**Simulated** means no live action completed. **Partially simulated** means some actions ran and others were simulated. Check the step results before retrying. A missing saved credential stops the affected step and names the credential to add.
+
+### Try a template
+
+| Workflow | Before you run it |
+| --- | --- |
+| AI lead qualification | Configure Groq. Leads with at least 500 employees also need `SLACK_WEBHOOK`. |
+| Support ticket router | The normal sample runs locally. Urgent tickets use `DISCORD_WEBHOOK`. |
+| Endpoint health monitor | Enter a URL you control. The schedule checks it every five minutes when active and retries transient failures once. |
+| Refund triage | Requests of $100 or more use `SLACK_WEBHOOK`. Smaller requests use `RESEND_API_KEY` and a recipient. |
+
+The other five examples simulate all actions. Their schedules stay inactive. The public animated preview sends no messages or workflow requests to connected tools.
 
 ## Run locally
 
@@ -103,7 +114,7 @@ node --test evals/benchmark.test.mjs
 node --test evals/reliability.test.mjs evals/independent.test.mjs evals/screen-regressions.test.mjs
 ```
 
-The local run passed **544 checks** across those commands. The breakdown was 322 engine and application tests, 100 reference checks with negative controls, 10 benchmark tests and 112 reliability checks. The last group includes 60 workflow scenarios.
+The local run passed **572 checks** across those commands. The breakdown was 350 engine and application tests, 100 reference checks with negative controls, 10 benchmark tests and 112 reliability checks. The last group includes 60 workflow scenarios.
 
 The [original baseline](./docs/ai-baseline.md) records the first edit tests. The [reliability guide](./docs/ai-reliability.md) explains how to reproduce the current checks and what they cover.
 
