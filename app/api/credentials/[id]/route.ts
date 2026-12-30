@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { sql } from "@/lib/db";
-import { auth } from "@/lib/auth";
+import { workspaceSession } from "@/lib/workspace-session";
 import { rateLimit } from "@/lib/limits";
 import { encryptSecret } from "@/lib/secrets-crypto";
 
@@ -12,7 +12,7 @@ const UUID = /^[0-9a-f-]{36}$/i;
 
 // PUT /api/credentials/:id { value?, description? }: replace the value and/or the note (the name is fixed)
 export async function PUT(req: Request, { params }: Ctx) {
-    const session = await auth.api.getSession({ headers: await headers() });
+    const session = await workspaceSession(await headers());
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const { id } = await params;
     if (!UUID.test(id)) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -38,7 +38,7 @@ export async function PUT(req: Request, { params }: Ctx) {
 
 // DELETE /api/credentials/:id
 export async function DELETE(_req: Request, { params }: Ctx) {
-    const session = await auth.api.getSession({ headers: await headers() });
+    const session = await workspaceSession(await headers());
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const { id } = await params;
     if (!UUID.test(id)) return NextResponse.json({ error: "Not found" }, { status: 404 });

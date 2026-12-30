@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspace } from "@/components/AccountBoundary";
+import { preferenceKey } from "@/lib/account";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { motion } from "framer-motion";
@@ -67,6 +69,8 @@ interface WorkflowsPageProps {
 }
 
 export default function WorkflowsPage({ onOpen, onNew, onBrowseTemplates, onChanged, onDeleted, refreshKey }: WorkflowsPageProps) {
+    const { request, owner } = useWorkspace();
+    const workflowsKey = preferenceKey(owner, "workflows-view");
     const [workflows, setWorkflows] = useState<SavedWorkflow[]>([]);
     const [loading, setLoading] = useState(true);
     const [failed, setFailed] = useState(false);
@@ -78,23 +82,23 @@ export default function WorkflowsPage({ onOpen, onNew, onBrowseTemplates, onChan
     const [busyId, setBusyId] = useState<string | null>(null);
     const cancelRef = useRef<HTMLButtonElement>(null);
 
-    // Remember grid/list per browser
+    // Remember grid/list per account
     useEffect(() => {
         try {
-            const saved = localStorage.getItem("devflow-workflows-view");
+            const saved = localStorage.getItem(workflowsKey);
             if (saved === "grid" || saved === "list") setView(saved);
         } catch { /* storage unavailable */ }
-    }, []);
+    }, [workflowsKey]);
     const changeView = (v: ViewMode) => {
         setView(v);
-        try { localStorage.setItem("devflow-workflows-view", v); } catch { /* ignore */ }
+        try { localStorage.setItem(workflowsKey, v); } catch { /* ignore */ }
     };
 
     const load = useCallback(async () => {
         setLoading(true);
         setFailed(false);
         try {
-            const res = await fetch("/api/workflows");
+            const res = await request("/api/workflows");
             if (!res.ok) throw new Error(String(res.status));
             const data = await res.json();
             setWorkflows(data.workflows || []);
@@ -103,7 +107,7 @@ export default function WorkflowsPage({ onOpen, onNew, onBrowseTemplates, onChan
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [request]);
 
     useEffect(() => {
         load();
@@ -130,7 +134,7 @@ export default function WorkflowsPage({ onOpen, onNew, onBrowseTemplates, onChan
         if (!trimmed || trimmed === row.name) { setRenaming(null); return; }
         setBusyId(row.id);
         try {
-            const res = await fetch(`/api/workflows/${row.id}`, {
+            const res = await request(`/api/workflows/${row.id}`, {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ name: trimmed }),
@@ -149,7 +153,7 @@ export default function WorkflowsPage({ onOpen, onNew, onBrowseTemplates, onChan
 
     /** The list only carries previews, so duplicating and exporting fetch the complete workflow first. */
     const fetchFull = async (id: string): Promise<{ nodes: unknown[]; edges: unknown[] }> => {
-        const res = await fetch(`/api/workflows/${id}`);
+        const res = await request(`/api/workflows/${id}`);
         if (!res.ok) throw new Error();
         const { workflow } = await res.json();
         return { nodes: workflow.nodes_json ?? [], edges: workflow.edges_json ?? [] };
@@ -159,7 +163,7 @@ export default function WorkflowsPage({ onOpen, onNew, onBrowseTemplates, onChan
         setBusyId(row.id);
         try {
             const full = await fetchFull(row.id);
-            const res = await fetch("/api/workflows", {
+            const res = await request("/api/workflows", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ name: `${row.name} (Copy)`.slice(0, 120), description: row.description, nodes: full.nodes, edges: full.edges }),
@@ -196,7 +200,7 @@ export default function WorkflowsPage({ onOpen, onNew, onBrowseTemplates, onChan
         const row = deleting;
         setBusyId(row.id);
         try {
-            const res = await fetch(`/api/workflows/${row.id}`, { method: "DELETE" });
+            const res = await request(`/api/workflows/${row.id}`, { method: "DELETE" });
             if (!res.ok) throw new Error();
             setWorkflows((prev) => prev.filter((w) => w.id !== row.id));
             onDeleted(row.id);

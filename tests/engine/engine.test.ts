@@ -58,7 +58,7 @@ test("branching follows the Yes/No path and skips the other", async () => {
     const edges = [edge("t", "c"), edge("c", "yes", "true"), edge("c", "no", "false")];
     const r = await runWorkflow(nodes, edges);
     const by = Object.fromEntries(r.steps.map((s) => [s.nodeId, s]));
-    assert.equal(r.status, "success");
+    assert.equal(r.status, "simulated");
     assert.equal(by.c.status, "success");
     assert.equal(by.yes.status, "simulated");
     assert.equal(by.no.status, "skipped");

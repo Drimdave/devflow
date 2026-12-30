@@ -176,3 +176,24 @@ export function evaluateCondition(expression: unknown, vars: Record<string, unkn
     assertBalanced(expression);
     return evalExpr(expression, vars);
 }
+
+// A bare operand may also reference a step. Respect quoted literals and the
+// same operator and grouping rules as evalExpr, including inactive branches.
+export function barePaths(expression: string): string[] {
+    const pending = [expression];
+    const paths: string[] = [];
+    while (pending.length) {
+        const expr = pending.pop()!.trim();
+        if (!expr) continue;
+        if (wrappedInParens(expr)) { pending.push(expr.slice(1, -1)); continue; }
+        const parts = splitTop(expr, "||").flatMap(part => splitTop(part, "&&"));
+        if (parts.length > 1) { pending.push(...parts); continue; }
+        if (expr.startsWith("!")) { pending.push(expr.slice(1)); continue; }
+        const m = expr.match(OP_PATTERN);
+        for (const value of m ? [m[1] ?? m[4], m[3] ?? m[6]] : [expr]) {
+            const operand = value.trim();
+            if (IDENTIFIER.test(operand) && operand.includes(".")) paths.push(operand.replace(/^\$/, ""));
+        }
+    }
+    return paths;
+}

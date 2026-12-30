@@ -1,3 +1,7 @@
+import { capability } from "@/lib/engine/capabilities";
+import { useWorkspace } from "@/components/AccountBoundary";
+import HttpSettings from "./HttpSettings";
+import { isRequest } from "@/lib/http-editor";
 import type { Node } from "@xyflow/react";
 import { ProNodeData } from "./nodes/ProNode";
 import { X, Trash2, Save, Plus, Copy, Check, RefreshCw } from "lucide-react";
@@ -20,10 +24,14 @@ interface NodeConfigPanelProps {
     isLive?: boolean;
     onClose: () => void;
     onUpdateNode: (id: string, data: Partial<ProNodeData>) => void;
+    handler:string;
+    choices:{id:string;label:string}[];
+    onHttpApply:(id:string,data:Partial<ProNodeData>,target:string)=>void;
     onDeleteNode: (id: string) => void;
 }
 
-export default function NodeConfigPanel({ node, result, workflowId, isLive, onClose, onUpdateNode, onDeleteNode }: NodeConfigPanelProps) {
+export default function NodeConfigPanel({ handler,choices,onHttpApply,node, result, workflowId, isLive, onClose, onUpdateNode, onDeleteNode }: NodeConfigPanelProps) {
+    const { request } = useWorkspace();
     const [label, setLabel] = useState("");
     const [description, setDescription] = useState("");
     const [config, setConfig] = useState<Record<string, any>>({});
@@ -33,12 +41,12 @@ export default function NodeConfigPanel({ node, result, workflowId, isLive, onCl
     // Saved credentials, offered as one-click {{secrets.NAME}} references
     useEffect(() => {
         let live = true;
-        fetch("/api/credentials")
+        request("/api/credentials")
             .then((r) => (r.ok ? r.json() : Promise.reject()))
             .then((d) => live && setSecretNames((d.credentials ?? []).map((c: { name: string }) => c.name)))
             .catch(() => {});
         return () => { live = false; };
-    }, []);
+    }, [request]);
 
     // Sync state when selected node changes
     useEffect(() => {
@@ -52,6 +60,12 @@ export default function NodeConfigPanel({ node, result, workflowId, isLive, onCl
 
     if (!node) return null;
 
+    if (isRequest(node.data.type,node.data.config)) return <HttpSettings key={node.id}
+        config={node.data.config??{}} name={node.data.label} description={node.data.description??""}
+        handler={handler} choices={choices} credentials={secretNames} close={onClose} remove={()=>onDeleteNode(node.id)}
+        apply={(label,description,config,target)=>onHttpApply(node.id,{label,description,config},target)}>
+        {result && <LastRun result={result}/>}
+    </HttpSettings>;
     const kind = normalizeKind(node.data.type);
     const kindStyle = nodeKindStyles[kind];
     const NodeIcon = iconForNode(node.data.label, kind, node.data.config);
@@ -147,6 +161,9 @@ export default function NodeConfigPanel({ node, result, workflowId, isLive, onCl
 
                 {isWebhookTrigger(node.data) && <WebhookUrl workflowId={workflowId} isLive={isLive} />}
 
+                {capability({ id: node.id, type: node.data.type, label: node.data.label, config }) === "simulated" && (
+                    <p className="mb-3 text-sm text-amber-800 dark:text-amber-300">Simulated step. No external action will run here.</p>
+                )}
                 {node.data.type === "trigger" && triggerKindOf({ label: node.data.label, config }) === "other" && (
                     <div className="space-y-1.5 border-t border-border/50 pt-4">
                         <span className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">How this starts</span>
@@ -180,7 +197,7 @@ export default function NodeConfigPanel({ node, result, workflowId, isLive, onCl
                         </div>
                     ) : (
                         <div className="space-y-3">
-                            {Object.entries(config).map(([key, value]) => (
+                            {Object.entries(config).filter(([key]) => key !== "previewOnly").map(([key, value]) => (
                                 <div key={key} className="group relative">
                                     <div className="flex items-center justify-between mb-1">
                                         <label className="text-[11px] font-medium text-muted-foreground capitalize">
@@ -312,6 +329,7 @@ function isWebhookTrigger(d: ProNodeData) {
 }
 
 function WebhookUrl({ workflowId, isLive }: { workflowId?: string | null; isLive?: boolean }) {
+    const { request } = useWorkspace();
     const [url, setUrl] = useState<string | null>(null);
     const [copied, setCopied] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -320,12 +338,12 @@ function WebhookUrl({ workflowId, isLive }: { workflowId?: string | null; isLive
         setUrl(null);
         if (!workflowId) return;
         let live = true;
-        fetch(`/api/workflows/${workflowId}/webhook`)
+        request(`/api/workflows/${workflowId}/webhook`)
             .then((r) => (r.ok ? r.json() : Promise.reject()))
             .then((d) => live && setUrl(`${window.location.origin}${d.path}`))
             .catch(() => {});
         return () => { live = false; };
-    }, [workflowId]);
+    }, [request, workflowId]);
 
     const copy = async () => {
         if (!url) return;
@@ -343,7 +361,7 @@ function WebhookUrl({ workflowId, isLive }: { workflowId?: string | null; isLive
         if (!window.confirm("Generate a new URL? The current one will stop working immediately.")) return;
         setBusy(true);
         try {
-            const r = await fetch(`/api/workflows/${workflowId}/webhook`, { method: "POST" });
+            const r = await request(`/api/workflows/${workflowId}/webhook`, { method: "POST" });
             if (!r.ok) throw new Error();
             setUrl(`${window.location.origin}${(await r.json()).path}`);
             showToast("New webhook URL generated", "success");
@@ -387,15 +405,16 @@ const fmtLocal = (d: Date) => d.toLocaleString(undefined, { hour: "2-digit", min
 
 /** What a Schedule trigger will really do, including whether anything is actually triggering schedules on this server. */
 function ScheduleSection({ cron, timezone, workflowId, isLive }: { cron: string; timezone?: unknown; workflowId?: string | null; isLive?: boolean }) {
+    const { request } = useWorkspace();
     const [status, setStatus] = useState<{ configured: boolean; lastTickAt: string | null; running: boolean; minutesAgo: number | null; lastDue: number | null; lastRan: number | null } | null>(null);
     useEffect(() => {
         let live = true;
-        fetch("/api/schedule/status")
+        request("/api/schedule/status")
             .then((r) => (r.ok ? r.json() : Promise.reject()))
             .then((d) => live && setStatus(d))
             .catch(() => {});
         return () => { live = false; };
-    }, []);
+    }, [request]);
 
     const error = checkCron(cron);
     const upcoming: Date[] = [];

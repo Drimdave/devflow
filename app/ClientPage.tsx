@@ -1,9 +1,14 @@
 "use client";
 
+import { useWorkspace } from "@/components/AccountBoundary";
+import { preferenceKey } from "@/lib/account";
+import { observeRun } from "@/lib/run-stream";
+import type { RunStatus } from "@/lib/engine/types";
 import type { NodeRunStatus, NodeRunResult } from "@/lib/run-types";
 import { useState, useCallback, useRef, useEffect } from "react";
 import { cn } from "@/lib/utils";
 import { PanelLeft } from "lucide-react";
+import { routeIssue } from "@/lib/http-editor";
 import WorkflowCanvas from "@/components/canvas/WorkflowCanvas";
 import Sidebar, { SidebarView } from "@/components/layout/Sidebar";
 import Header from "@/components/layout/Header";
@@ -27,6 +32,9 @@ type WorkflowData = {
 };
 
 export default function Home({ initialSlug }: { initialSlug?: string[] }) {
+  const { request, owner, signingOut } = useWorkspace();
+  const autosaveKey = preferenceKey(owner, "autosave");
+  const libraryKey = preferenceKey(owner, "library-collapsed");
 
   const initIsHome = !initialSlug || initialSlug[0] === "home" || initialSlug.length === 0;
   const initIsWorkflows = initialSlug && initialSlug[0] === "workflows";
@@ -40,6 +48,10 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
   const [savedWorkflowId, setSavedWorkflowId] = useState<string | null>(initId);
   const [sidebarRefreshKey, setSidebarRefreshKey] = useState(0);
   const [chatResetKey, setChatResetKey] = useState(0);
+  const resetChat = () => {
+    setIsGenerating(false);
+    setChatResetKey(k => k + 1);
+  };
   const [showDashboard, setShowDashboard] = useState(initIsHome && !initId);
   const [sidebarView, setSidebarView] = useState<SidebarView>(
     initialSlug && initialSlug[0] === "templates" ? "templates" :
@@ -50,17 +62,17 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   // Below the lg breakpoint the left panel is a slide-over sheet instead of a fixed column
   const [panelOpen, setPanelOpen] = useState(false);
-  // On desktop the library can be collapsed to give the canvas more room (remembered per browser)
+  // On desktop the library can be collapsed to give the canvas more room (remembered per account)
   const [libraryCollapsed, setLibraryCollapsed] = useState(false);
   useEffect(() => {
     try {
-      if (localStorage.getItem("devflow-library-collapsed") === "1") setLibraryCollapsed(true);
+      if (localStorage.getItem(libraryKey) === "1") setLibraryCollapsed(true);
     } catch { /* storage unavailable */ }
-  }, []);
+  }, [libraryKey]);
   const setCollapsedPersist = useCallback((collapsed: boolean) => {
     setLibraryCollapsed(collapsed);
-    try { localStorage.setItem("devflow-library-collapsed", collapsed ? "1" : "0"); } catch { /* ignore */ }
-  }, []);
+    try { localStorage.setItem(libraryKey, collapsed ? "1" : "0"); } catch { /* ignore */ }
+  }, [libraryKey]);
   // One button, two behaviours: a slide-over sheet below lg, collapse/expand from lg up
   const handleTogglePanel = useCallback(() => {
     if (window.matchMedia("(min-width: 1024px)").matches) setCollapsedPersist(!libraryCollapsed);
@@ -68,7 +80,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
   }, [libraryCollapsed, setCollapsedPersist]);
 
   const [executionLogs, setExecutionLogs] = useState<LogEvent[]>([]);
-  const [executionStatus, setExecutionStatus] = useState<"idle" | "running" | "success" | "failed">("idle");
+  const [executionStatus, setExecutionStatus] = useState<"idle" | "running" | "uncertain" | RunStatus>("idle");
   const [isConsoleOpen, setIsConsoleOpen] = useState(false);
   const [nodeExecutionStates, setNodeExecutionStates] = useState<Record<string, NodeRunStatus>>({});
   const [nodeResults, setNodeResults] = useState<Record<string, NodeRunResult>>({});
@@ -93,14 +105,14 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
   const [autosave, setAutosave] = useState(false);
   const isSavingRef = useRef(false);
   useEffect(() => {
-    try { if (localStorage.getItem("devflow-autosave") === "1") setAutosave(true); } catch { /* storage unavailable */ }
-  }, []);
+    try { if (localStorage.getItem(autosaveKey) === "1") setAutosave(true); } catch { /* storage unavailable */ }
+  }, [autosaveKey]);
   const toggleAutosave = useCallback(() => {
     setAutosave((on) => {
-      try { localStorage.setItem("devflow-autosave", on ? "0" : "1"); } catch { /* ignore */ }
+      try { localStorage.setItem(autosaveKey, on ? "0" : "1"); } catch { /* ignore */ }
       return !on;
     });
-  }, []);
+  }, [autosaveKey]);
 
   /** Forget the last run entirely: logs, node badges and per-node results belong to one graph only. */
   const resetExecution = useCallback(() => {
@@ -170,14 +182,14 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
       if (savedWorkflowId) {
         // Update existing, but only if nobody saved a newer version meanwhile
         const base = overwriteVersion ?? savedVersion;
-        res = await fetch(`/api/workflows/${savedWorkflowId}`, {
+        res = await request(`/api/workflows/${savedWorkflowId}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ ...payload, ...(base !== null && base !== undefined ? { base_version: base } : {}) }),
         });
       } else {
         // Create new
-        res = await fetch("/api/workflows", {
+        res = await request("/api/workflows", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
@@ -211,7 +223,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
       isSavingRef.current = false;
       setIsSaving(false);
     }
-  }, [workflowName, workflowData, savedWorkflowId, savedVersion]);
+  }, [request, workflowName, workflowData, savedWorkflowId, savedVersion]);
 
   // ── Load a saved workflow from the database ──
   const loadWorkflowNow = useCallback(async (id: string, force = false) => {
@@ -233,7 +245,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
     };
 
     try {
-      const res = await fetch(`/api/workflows/${id}`);
+      const res = await request(`/api/workflows/${id}`);
       if (!res.ok) {
         fail(res.status === 404 ? "notfound" : "failed");
         return;
@@ -283,12 +295,12 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
       setLastSaved(new Date(wf.updated_at));
       setHasUnsavedChanges(false);
       showToast(`Loaded "${wf.name}"`, "success");
-      setChatResetKey((k) => k + 1);
+      resetChat();
     } catch (error) {
       console.error("Load failed:", error);
       fail("failed");
     }
-  }, [savedWorkflowId, loadError, resetExecution]);
+  }, [request, savedWorkflowId, loadError, resetExecution]);
 
   // Initial load if ID exists in URL slug
   const initialLoadStartedRef = useRef(false);
@@ -339,7 +351,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
     setLastSaved(null);
     setWorkflowName("Untitled Workflow");
     setHasUnsavedChanges(false);
-    setChatResetKey((k) => k + 1);
+    resetChat();
     resetExecution();
     showToast("New workflow created", "success");
   }, [resetExecution]);
@@ -359,7 +371,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
     setLastSaved(null);
     setWorkflowName(template.name);
     setHasUnsavedChanges(true);
-    setChatResetKey((k) => k + 1);
+    resetChat();
     resetExecution();
     showToast(`Loaded "${template.name}"`, "success");
   }, [resetExecution]);
@@ -382,6 +394,11 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
   const handleNewWorkflow = useCallback(() => guard(newWorkflowNow), [guard, newWorkflowNow]);
   const handleUseTemplateId = useCallback((id: string) => guard(() => loadTemplateNow(id)), [guard, loadTemplateNow]);
 
+  useEffect(() => () => {
+    runTokenRef.current++;
+    runAbortRef.current?.abort();
+  }, []);
+
   // Closing or reloading the tab with unsaved work shows the browser's own warning
   useEffect(() => {
     if (!hasUnsavedChanges) return;
@@ -396,10 +413,10 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
 
   // Opt-in autosave: only for workflows that already exist (it never creates new ones) and never mid-run or mid-generation
   useEffect(() => {
-    if (!autosave || !savedWorkflowId || !hasUnsavedChanges || isGenerating || executionStatus === "running" || conflict || leavePrompt || loadError) return;
+    if (signingOut || !autosave || !savedWorkflowId || !hasUnsavedChanges || isGenerating || executionStatus === "running" || conflict || leavePrompt || loadError) return;
     const t = setTimeout(() => { handleSave({ silent: true }); }, 3000);
     return () => clearTimeout(t);
-  }, [autosave, savedWorkflowId, hasUnsavedChanges, editTick, isGenerating, executionStatus, conflict, leavePrompt, loadError, handleSave]);
+  }, [signingOut, autosave, savedWorkflowId, hasUnsavedChanges, editTick, isGenerating, executionStatus, conflict, leavePrompt, loadError, handleSave]);
 
   // Dialog actions
   const leaveKeep = () => { if (!leaveSaving) setLeavePrompt(null); };
@@ -451,7 +468,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
       setLastSaved(null);
       setWorkflowName("Untitled Workflow");
       setHasUnsavedChanges(false);
-      setChatResetKey((k) => k + 1);
+      resetChat();
     }
   }, [savedWorkflowId, resetExecution]);
 
@@ -461,7 +478,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
     const next = !isLive;
     setIsLive(next); // optimistic
     try {
-      const res = await fetch(`/api/workflows/${savedWorkflowId}`, {
+      const res = await request(`/api/workflows/${savedWorkflowId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ is_active: next }),
@@ -473,7 +490,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
       setIsLive(!next);
       showToast("Couldn't change that. Try again.", "error");
     }
-  }, [savedWorkflowId, isLive]);
+  }, [request, savedWorkflowId, isLive]);
 
   // ── Rename workflow ──
   const handleNameChange = useCallback(async (newName: string) => {
@@ -481,7 +498,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
     // If already saved, persist the name change (against the version we know, so it can't clobber a newer copy)
     if (savedWorkflowId) {
       try {
-        const res = await fetch(`/api/workflows/${savedWorkflowId}`, {
+        const res = await request(`/api/workflows/${savedWorkflowId}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ name: newName, ...(savedVersion !== null ? { base_version: savedVersion } : {}) }),
@@ -500,7 +517,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
         showToast("Failed to rename", "error");
       }
     }
-  }, [savedWorkflowId, savedVersion]);
+  }, [request, savedWorkflowId, savedVersion]);
 
   // ── Share workflow (copy JSON to clipboard) ──
   const handleShare = useCallback(() => {
@@ -540,7 +557,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
       return;
     }
     try {
-      const res = await fetch("/api/workflows", {
+      const res = await request("/api/workflows", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -555,7 +572,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
     } catch {
       showToast("Failed to duplicate workflow", "error");
     }
-  }, [workflowName]);
+  }, [request, workflowName]);
 
   // ── Delete current workflow from header ··· menu ──
   const handleDeleteWorkflow = useCallback(async () => {
@@ -564,7 +581,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
       return;
     }
     try {
-      const res = await fetch(`/api/workflows/${savedWorkflowId}`, { method: "DELETE" });
+      const res = await request(`/api/workflows/${savedWorkflowId}`, { method: "DELETE" });
       if (!res.ok) throw new Error();
       resetExecution();
       setWorkflowData({ nodes: [], edges: [] });
@@ -573,13 +590,13 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
       setLastSaved(null);
       setWorkflowName("Untitled Workflow");
       setHasUnsavedChanges(false);
-      setChatResetKey((k) => k + 1);
+      resetChat();
       setSidebarRefreshKey((k) => k + 1);
       showToast("Workflow deleted", "error");
     } catch {
       showToast("Failed to delete workflow", "error");
     }
-  }, [savedWorkflowId]);
+  }, [request, resetExecution, savedWorkflowId]);
 
   // ── Run Workflow ──
   const handleRunWorkflow = useCallback(async (nodeIdOrEvent?: string | React.MouseEvent | Event) => {
@@ -590,6 +607,8 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
       return;
     }
 
+    const issue = !nodeIdToRun && routeIssue(state.nodes, state.edges);
+    if (issue) { showToast(issue, "error"); return; }
     if (runningRef.current) {
       showToast("A run is already in progress", "error");
       return;
@@ -611,82 +630,48 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
     setNodeExecutionStates(initialNodeStates);
 
     try {
-      const res = await fetch("/api/execute", {
+      const outcome = await observeRun(() => request("/api/execute", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
         body: JSON.stringify({ ...state, nodeIdToRun, workflowId: savedWorkflowId ?? undefined }),
-      });
-
-      if (!res.ok) throw new Error("Failed to start execution");
-
-      const reader = res.body?.getReader();
-      if (!reader) throw new Error("No reader stream");
-
-      const decoder = new TextDecoder();
-      let buffer = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done || stale()) break;
-
-        buffer += decoder.decode(value, { stream: true });
-
-        const parts = buffer.split('\n\n');
-        buffer = parts.pop() || ""; // keep the last incomplete chunk
-
-        for (const part of parts) {
-          const lines = part.split('\n');
-          let eventType = "message";
-          let eventData = "";
-
-          for (const line of lines) {
-            if (line.startsWith('event: ')) eventType = line.substring(7);
-            else if (line.startsWith('data: ')) eventData = line.substring(6);
-          }
-
-          if (eventData && !stale()) {
-            try {
-              const data = JSON.parse(eventData);
-              const logId = Math.random().toString(36).substring(7);
-
-              if (["log", "info", "error", "success"].includes(eventType)) {
-                setExecutionLogs(prev => [...prev, {
-                  id: logId,
-                  timestamp: new Date(),
-                  nodeId: data.nodeId,
-                  message: data.message,
-                  type: (eventType === "log" ? data.type : eventType) as any
-                }]);
-              } else if (eventType === "workflow-complete") {
-                setExecutionStatus(data.status);
-              } else if (eventType === "node-started") {
-                setNodeExecutionStates(prev => ({ ...prev, [data.nodeId]: "running" }));
-              } else if (eventType === "node-finished") {
-                setNodeExecutionStates(prev => ({ ...prev, [data.nodeId]: data.status }));
-                if (data.result) setNodeResults(prev => ({ ...prev, [data.nodeId]: data.result }));
-              }
-            } catch (e) {
-              console.error("Failed to parse SSE data", e);
-            }
+      }), stale, !!savedWorkflowId, event => {
+        if (event.type === "log") {
+          setExecutionLogs(prev => [...prev, {
+            id: String(prev.length), timestamp: new Date(), nodeId: event.nodeId,
+            message: event.message, type: event.level
+          }]);
+        } else {
+          const status = event.type === "start" ? "running" : event.status;
+          setNodeExecutionStates(prev => ({ ...prev, [event.nodeId]: status }));
+          if (event.type === "finish" && event.result) {
+            const result = event.result;
+            setNodeResults(prev => ({ ...prev, [event.nodeId]: result }));
           }
         }
+      });
+      if (!outcome || stale()) return;
+      setExecutionStatus(outcome.status);
+      setNodeExecutionStates(prev => {
+        const next = { ...prev };
+        for (const id in next) if (next[id] === "running") next[id] = "idle";
+        return next;
+      });
+      const warning = outcome.warning;
+      if (warning) {
+        setIsConsoleOpen(true);
+        setExecutionLogs(prev => [...prev, {
+          id: "outcome", timestamp: new Date(), message: warning,
+          type: outcome.rejected ? "error" : "warning", reviewRuns: !!savedWorkflowId && !outcome.rejected
+        }]);
       }
-    } catch (error) {
-      if (stale() || (error as Error)?.name === "AbortError") return; // the workflow was switched while running
-      console.error(error);
-      setExecutionStatus("failed");
-      setExecutionLogs(prev => [...prev, {
-        id: "err", timestamp: new Date(), message: "Failed to connect to execution engine", type: "error"
-      }]);
     } finally {
-      // Always free the Run button, even if the stream ended without a final "complete" event
       if (!stale()) {
         runningRef.current = false;
-        setExecutionStatus((prev) => (prev === "running" ? "failed" : prev));
+        runAbortRef.current = null;
       }
     }
-  }, [savedWorkflowId]);
+  }, [request, savedWorkflowId]);
 
   // Listen for 'run-single-node' events from node dropdown menu
   useEffect(() => {
@@ -777,7 +762,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
 
           <div className="relative min-h-0 flex-1 overflow-hidden rounded-[22px] border border-border/70 bg-card shadow-card">
             {/* Dashboard View */}
-            <div className={cn("absolute inset-0 z-10 bg-card transition-opacity duration-200", showDashboard ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0")}>
+            <div inert={!showDashboard} className={cn("absolute inset-0 z-10 bg-card transition-opacity duration-200", showDashboard ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0")}>
               <HomeDashboard
                 onLoadWorkflow={(id) => handleLoadWorkflow(id)}
                 onNewWorkflow={handleNewWorkflow}
@@ -840,7 +825,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
             )}
 
             {/* Canvas View */}
-            <div className={cn("absolute inset-0 transition-opacity duration-200", !fullPage ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0")}>
+            <div inert={fullPage} className={cn("absolute inset-0 transition-opacity duration-200", !fullPage ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0")}>
               {/* Node library toggle: sheet below lg, shown on desktop only while the panel is collapsed */}
               <button
                 onClick={handleTogglePanel}
@@ -870,6 +855,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
                 onClose={() => setIsConsoleOpen(false)}
                 onOpen={() => setIsConsoleOpen(true)}
                 logs={executionLogs}
+                onReviewRuns={() => handleViewChange("runs")}
                 status={executionStatus}
               />
             </div>
@@ -882,6 +868,7 @@ export default function Home({ initialSlug }: { initialSlug?: string[] }) {
             ref={chatRef}
             getCurrentWorkflow={() => canvasStateRef.current}
             onWorkflowGenerated={handleWorkflowGenerated}
+            onGenerationEnd={() => setIsGenerating(false)}
             onGenerationStart={() => setIsGenerating(true)}
             canvasIsDirty={hasUnsavedChanges}
             resetKey={chatResetKey}

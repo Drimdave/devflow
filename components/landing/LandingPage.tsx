@@ -180,7 +180,7 @@ export default function LandingPage() {
                         <p
                             className="mx-auto mt-6 max-w-xl text-balance text-lg text-muted-foreground"
                         >
-                            DevFlow turns plain English into a working automation graph you can edit, save and run, in seconds.
+                            Describe a task in plain English. Review the steps, connect your tools and run the workflow.
                         </p>
 
                         <div
@@ -196,14 +196,14 @@ export default function LandingPage() {
                                 See how it works
                             </a>
                         </div>
-                        <p className="mt-5 text-sm text-muted-foreground">Free during beta · No credit card · Or try it right below, no sign-up</p>
+                        <p className="mt-5 text-sm text-muted-foreground">Try the preview below without signing in. No external actions will run.</p>
                     </div>
 
                     <motion.div
                         initial={{ y: 40 }}
                         animate={{ y: 0 }}
                         transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
-                        className="relative mx-auto mt-16 max-w-5xl rounded-[36px] border border-border/70 bg-card/50 p-2 shadow-card backdrop-blur sm:p-3"
+                        className="relative mx-auto mt-9 max-w-5xl rounded-[36px] border border-border/70 bg-card/50 p-2 shadow-card backdrop-blur sm:p-3"
                     >
                         <LiveDemo />
                     </motion.div>
@@ -337,7 +337,7 @@ export default function LandingPage() {
                         <h2 className="mt-5 text-balance text-4xl font-semibold tracking-tight sm:text-5xl">
                             One sentence per <span className="highlight-volt">job</span>
                         </h2>
-                        <p className="mt-4 text-lg text-muted-foreground">Pick one and watch it build in the demo above.</p>
+                        <p className="mt-4 text-lg text-muted-foreground">Choose a workflow to preview its steps.</p>
                     </motion.div>
 
                     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

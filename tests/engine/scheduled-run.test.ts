@@ -13,7 +13,7 @@ function deps(over: Partial<ScheduledRunDeps> = {}) {
     const d: ScheduledRunDeps = {
         loadSecrets: async () => ({}),
         run: async () => okSummary,
-        saveRun: async (r) => { saved.push(r); },
+        saveRun: async (r) => { saved.push(r); return "run-id"; },
         log: (m) => { logs.push(m); },
         ...over,
     };
@@ -62,18 +62,19 @@ test("a database error while loading credentials leaves a failed run in history"
     assert.equal(logs.length, 1);
 });
 
-test("a failure while saving the result is recorded as lost, without exposing the database error", async () => {
-    let calls = 0;
-    const { d, saved } = deps({
-        saveRun: async (r) => { calls++; if (calls === 1) throw new Error("password authentication failed for user neondb_owner"); saved2.push(r); },
+for (const status of ["success", "failed", "recovered"] as const) {
+    test("scheduled history failure preserves " + status + " and never inserts a second record", async () => {
+        let runs = 0, saves = 0;
+        const { d, logs } = deps({
+            run: async () => { runs++; return { ...okSummary, status }; },
+            saveRun: async () => { saves++; throw new Error("private database error"); },
+        });
+        assert.deepEqual(await executeScheduledRun(wf, d), { historyUnconfirmed: status });
+        assert.deepEqual([runs, saves], [1, 1]);
+        assert.equal(logs.length, 1);
+        assert.doesNotMatch(JSON.stringify(logs), /private database/);
     });
-    const saved2: ScheduledRunRecord[] = [];
-    assert.equal(await executeScheduledRun(wf, d), "lost");
-    assert.equal(saved2.length, 1);
-    assert.equal(saved2[0].error, LOST_RUN_MESSAGE);
-    assert.doesNotMatch(JSON.stringify(saved2[0]), /neondb_owner|password/);
-    assert.equal(saved.length, 0);
-});
+}
 
 test("if even the loss cannot be recorded, it still reports lost and does not throw", async () => {
     const { d, logs } = deps({

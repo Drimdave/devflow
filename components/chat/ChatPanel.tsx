@@ -1,5 +1,6 @@
 "use client";
 
+import { useWorkspace } from "@/components/AccountBoundary";
 import { useState, useEffect, useRef, forwardRef, useImperativeHandle } from "react";
 import { ArrowUp, Sparkles, X, Maximize2, Minimize2, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -23,6 +24,7 @@ interface ChatPanelProps {
     onWorkflowGenerated?: (workflow: WorkflowData, opts?: { fresh?: boolean }) => void;
     /** The canvas has edits that aren't saved yet (starting fresh would discard them). */
     canvasIsDirty?: boolean;
+    onGenerationEnd?: () => void;
     onGenerationStart?: () => void;
     resetKey?: number;
     pendingPrompt?: string | null;
@@ -33,7 +35,8 @@ export interface ChatPanelHandle {
     sendMessage: (text: string) => void;
 }
 
-const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function ChatPanel({ getCurrentWorkflow, onWorkflowGenerated, onGenerationStart, canvasIsDirty, resetKey, pendingPrompt, onPendingPromptConsumed }, ref) {
+const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function ChatPanel({ getCurrentWorkflow, onWorkflowGenerated, onGenerationStart, onGenerationEnd, canvasIsDirty, resetKey, pendingPrompt, onPendingPromptConsumed }, ref) {
+    const { request } = useWorkspace();
     const [isOpen, setIsOpen] = useState(true);
     const [isExpanded, setIsExpanded] = useState(false);
     const initialMessage: Message = {
@@ -41,6 +44,10 @@ const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function ChatPanel
         content: "Hi! Tell me what you want to automate and I'll draw the workflow on the canvas. I can build with webhooks, schedules, any API (HTTP), Slack, Discord, email (Resend), Postgres (Neon) and AI steps. I can't connect to Gmail, Google Sheets or Notion with one click yet.",
     };
     const [messages, setMessages] = useState<Message[]>([initialMessage]);
+    const [pending, setPending] = useState<{
+        workflow: WorkflowData; snapshot: string; fresh: boolean;
+        changes: string[]; needs: Need[]; ticket: number;
+    } | null>(null);
     const [input, setInput] = useState("");
     const [isLoading, setIsLoading] = useState(false);
     const hasConsumedPromptRef = useRef(false);
@@ -67,10 +74,13 @@ const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function ChatPanel
     // Keep the latest message in view
     useEffect(() => {
         endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-    }, [messages, isLoading]);
+    }, [messages, isLoading, pending]);
 
+    const generation = useRef(0);
     // Reset chat when switching workflows
     useEffect(() => {
+        generation.current++;
+        setPending(null);
         setMessages([initialMessage]);
         setInput("");
         setIsLoading(false);
@@ -98,7 +108,7 @@ const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function ChatPanel
     }));
 
     const submitMessage = async (userMessage: string) => {
-        if (!userMessage.trim() || isLoading) return;
+        if (!userMessage.trim() || isLoading || pending) return;
         if (fresh && canvasIsDirty && !window.confirm("Start a new workflow? The unsaved changes on this canvas will be discarded.")) return;
         const startingFresh = fresh;
 
@@ -107,13 +117,15 @@ const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function ChatPanel
         // Add user message to chat
         setMessages(prev => [...prev, { role: "user", content: userMessage }]);
         setIsLoading(true);
+        const ticket = ++generation.current;
         if (onGenerationStart) onGenerationStart();
 
         try {
             // Read the LATEST canvas state right now (not a stale snapshot)
             const latestWorkflow = getCurrentWorkflow ? getCurrentWorkflow() : null;
             const hasExistingWorkflow = !startingFresh && latestWorkflow && latestWorkflow.nodes.length > 0;
-            const response = await fetch("/api/chat", {
+            const snapshot = JSON.stringify(latestWorkflow ?? null);
+            const response = await request("/api/chat", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
@@ -124,10 +136,24 @@ const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function ChatPanel
 
             const data = await response.json();
 
+            if (ticket !== generation.current) return;
             if (!response.ok) {
                 throw new Error(data.error || "Failed to generate workflow");
             }
 
+            if (snapshot !== JSON.stringify(getCurrentWorkflow?.() ?? null)) {
+                throw new Error("The canvas changed while I was working. Your edits are safe. Please retry.");
+            }
+            if (data.clarification) {
+                setMessages(prev => [...prev, { role: "assistant", content: data.clarification }]);
+                return;
+            }
+            const needs: Need[] = Array.isArray(data.needsCredentials) ? data.needsCredentials : [];
+            if (!Array.isArray(data.httpReview)) throw new Error("Cannot verify this proposal. Refresh and try again.");
+            if (data.httpReview.length) {
+                setPending({ workflow: data.proposal, snapshot, fresh: startingFresh, changes: data.httpReview, needs, ticket });
+                return;
+            }
             // Add assistant response: the model's own note when it gave one, plus what the workflow still needs
             const hasExisting = hasExistingWorkflow;
             const count = data.workflow.nodes.length;
@@ -136,7 +162,6 @@ const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function ChatPanel
                 : hasExisting
                 ? `Updated the workflow. It now has ${count} nodes.`
                 : `Built a workflow with ${count} nodes.`;
-            const needs: Need[] = Array.isArray(data.needsCredentials) ? data.needsCredentials : [];
             setMessages(prev => [
                 ...prev,
                 {
@@ -153,18 +178,39 @@ const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function ChatPanel
             }
             // On small screens the chat overlays the canvas; get out of the way so the result is visible
             if (!isWide()) setTimeout(() => setIsOpen(false), 900);
-        } catch (error: any) {
+        } catch (error: unknown) {
+            if (ticket !== generation.current) return;
             setMessages(prev => [
                 ...prev,
                 {
                     role: "assistant",
-                    content: `Sorry, I encountered an error: ${error.message}. Please try again!`,
+                    content: error instanceof Error ? error.message : "Could not generate this workflow.",
                 },
             ]);
         } finally {
-            setIsLoading(false);
+            if (ticket === generation.current) {
+                setIsLoading(false);
+                onGenerationEnd?.();
+            }
         }
     };
+
+    function decide(apply: boolean) {
+        if (!pending || pending.ticket !== generation.current) return;
+        setPending(null);
+        const unchanged = pending.snapshot === JSON.stringify(getCurrentWorkflow?.() ?? null);
+        const accepted = apply && unchanged;
+        if (accepted) {
+            onWorkflowGenerated?.(pending.workflow, { fresh: pending.fresh });
+            setMode("edit");
+            if (!isWide()) setIsOpen(false);
+        }
+        const content = !apply ? "Proposal discarded. Your canvas is unchanged."
+            : !unchanged ? "The canvas changed. Please ask again so I can use your latest edits."
+            : "Applied to the canvas. Review your steps before saving or running.";
+        setMessages(prev => [...prev, { role: "assistant", content,
+            ...(accepted && pending.needs.length ? { needs: pending.needs } : {}) }]);
+    }
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -182,6 +228,7 @@ const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function ChatPanel
     if (!isOpen) {
         return (
             <button
+                data-chat-launcher=""
                 onClick={() => setIsOpen(true)}
                 className="fixed bottom-6 right-6 z-30 flex h-14 items-center gap-2 rounded-full bg-foreground pl-4 pr-5 text-sm font-semibold text-background shadow-card transition-transform hover:scale-105 [body[data-node-panel=open]_&]:hidden"
             >
@@ -286,6 +333,22 @@ const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function ChatPanel
                         Building your workflow
                     </div>
                 )}
+                {pending && (
+                    <section aria-label="Review HTTP changes" aria-live="polite" className="rounded-2xl border bg-card p-4 text-sm">
+                        <h3 className="font-semibold">Review HTTP changes</h3>
+                        {pending.changes.map((line, i) => (
+                            <p key={i} className="mt-3 whitespace-pre-line break-words border-l-2 border-foreground pl-3 leading-6">{line}</p>
+                        ))}
+                        <p className="mt-3 text-xs leading-5 text-muted-foreground">
+                            {pending.fresh ? "This replaces the current canvas. " : ""}
+                            Applies the entire proposal ({pending.workflow.nodes.length} steps). Nothing runs now.
+                        </p>
+                        <div className="mt-4 flex justify-end gap-2">
+                            <button type="button" className="rounded-full border px-4 py-2" onClick={() => decide(false)}>Discard</button>
+                            <button type="button" className="rounded-full bg-volt px-4 py-2 font-semibold text-volt-foreground" onClick={() => decide(true)}>Apply to canvas</button>
+                        </div>
+                    </section>
+                )}
                 <div ref={endRef} />
             </div>
 
@@ -299,7 +362,7 @@ const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function ChatPanel
                                 type="button"
                                 role="radio"
                                 aria-checked={mode === value}
-                                disabled={isLoading}
+                                disabled={isLoading || !!pending}
                                 onClick={() => setMode(value)}
                                 className={cn("h-8 flex-1 rounded-full px-3 transition-colors disabled:opacity-60", mode === value ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}
                             >
@@ -309,18 +372,18 @@ const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function ChatPanel
                     </div>
                 )}
                 <div className="relative rounded-3xl bg-muted p-1.5 transition-shadow focus-within:ring-2 focus-within:ring-foreground/15">
-                    <textarea
+                    <textarea aria-label="Message DevFlow"
                         value={input}
                         onChange={(e) => setInput(e.target.value)}
                         onKeyDown={handleKeyDown}
-                        placeholder={fresh ? "Describe the new workflow…" : canvasHasNodes ? "Describe a change…" : "Describe your workflow…"}
-                        disabled={isLoading}
+                        placeholder={pending ? "Review the proposal above…" : fresh ? "Describe the new workflow…" : canvasHasNodes ? "Describe a change…" : "Describe your workflow…"}
+                        disabled={isLoading || !!pending}
                         rows={2}
                         className="min-h-[56px] w-full resize-none bg-transparent px-3 py-2 pr-12 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
                     />
                     <button
                         type="submit"
-                        disabled={!input.trim() || isLoading}
+                        disabled={!input.trim() || isLoading || !!pending}
                         className="absolute bottom-2.5 right-2.5 flex h-9 w-9 items-center justify-center rounded-full bg-foreground text-background transition-transform hover:scale-105 disabled:scale-100 disabled:opacity-30"
                         aria-label="Send"
                     >
@@ -328,7 +391,7 @@ const ChatPanel = forwardRef<ChatPanelHandle, ChatPanelProps>(function ChatPanel
                     </button>
                 </div>
                 <p className="mt-2 text-center text-[10px] text-muted-foreground">
-                    {fresh ? "Your current workflow stays saved." : "Enter to send · Shift+Enter for a new line"}
+                    {pending ? "Apply or discard to continue" : fresh ? "Your current workflow stays saved." : "Enter to send · Shift+Enter for a new line"}
                 </p>
             </form>
         </div>

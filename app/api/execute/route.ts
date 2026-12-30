@@ -1,6 +1,7 @@
+import { recordHistory } from "@/lib/run-history";
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
-import { auth } from "@/lib/auth";
+import { workspaceSession } from "@/lib/workspace-session";
 import { sql } from "@/lib/db";
 import { loadSecrets } from "@/lib/credentials";
 import { emailGate } from "@/lib/email-quota";
@@ -16,7 +17,7 @@ export const maxDuration = 60;
 const MAX_BODY_BYTES = 1_000_000;
 
 export async function POST(req: Request) {
-    const session = await auth.api.getSession({ headers: await headers() });
+    const session = await workspaceSession(await headers());
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     const limit = await rateLimit(`run:${session.user.id}`, 30, 60_000);
@@ -62,28 +63,27 @@ export async function POST(req: Request) {
             try {
                 const secrets = await loadSecrets(session.user.id);
                 summary = await runWorkflow(nodes, edges, { input, secrets, emailGate: () => emailGate(session.user.id), onlyNodeId: typeof nodeIdToRun === "string" ? nodeIdToRun : undefined, onEvent });
-            } catch (err: any) {
-                console.error("Engine crashed:", err);
+            } catch {
+                console.error("Engine crashed.");
                 summary = { status: "failed", steps: [], startedAt: new Date().toISOString(), durationMs: 0, error: "The engine hit an unexpected error" };
             }
 
             if (summary.status === "failed" && summary.error) send("error", { message: summary.error });
+            else if (summary.status === "simulated" || summary.status === "partial")
+                send("log", { type: "warning", message: summary.status === "partial"
+                    ? "Partially simulated. Check which steps ran before repeating." : "Simulated. No live action completed." });
+            else if (summary.status === "recovered") send("log", { type: "warning", message: "Completed with handled errors" });
             else send("success", { message: `Run finished in ${(summary.durationMs / 1000).toFixed(1)}s` });
 
-            // Save to run history (best effort; only for the owner's saved workflows)
-            let runId: string | undefined;
-            if (typeof workflowId === "string" && workflowId) {
-                try {
+            const history = await recordHistory(typeof workflowId === "string" && !!workflowId,
+                () => saveRun({ workflowId, userId: session.user.id, status: summary.status,
+                    mode: typeof nodeIdToRun === "string" ? "node" : "full", startedAt: summary.startedAt,
+                    durationMs: summary.durationMs, error: summary.error, steps: summary.steps }),
+                async () => {
                     const owned = await sql`SELECT id FROM workflows WHERE id::text = ${workflowId} AND user_id = ${session.user.id}`;
-                    if (owned.length) {
-                        runId = await saveRun({ workflowId, userId: session.user.id, status: summary.status, mode: typeof nodeIdToRun === "string" ? "node" : "full", startedAt: summary.startedAt, durationMs: summary.durationMs, error: summary.error, steps: summary.steps });
-                    }
-                } catch (err) {
-                    console.error("Failed to save run:", err);
-                }
-            }
-
-            send("workflow-complete", { status: summary.status, durationMs: summary.durationMs, error: summary.error, runId, steps: summary.steps.map((s) => ({ nodeId: s.nodeId, status: s.status })) });
+                    return owned.length > 0;
+                });
+            send("workflow-complete", { status: summary.status, durationMs: summary.durationMs, error: summary.error, failure: summary.failure, handledErrors: summary.handledErrors, ...history, steps: summary.steps.map((s) => ({ nodeId: s.nodeId, status: s.status })) });
             closed = true;
             try { controller.close(); } catch { /* already closed */ }
         },

@@ -46,13 +46,13 @@ test("without a key it is simulated and sends nothing", async () => {
     } finally { m.restore(); }
 });
 
-test("a referenced but unsaved API key is simulated, not failed", async () => {
+test("a referenced but unsaved API key fails before delivery", async () => {
     const m = mockResend({ status: 200, body: {} });
     try {
         const r = await runWorkflow(flow(good), edges, { secrets: {} });
-        assert.equal(r.status, "success");
-        assert.equal(r.steps[1].status, "simulated");
-        assert.match(r.steps[1].note!, /Resend API key/);
+        assert.equal(r.status, "failed");
+        assert.equal(r.steps[1].status, "failed");
+        assert.equal(r.failure?.code, "MISSING_CREDENTIAL");
         assert.equal(m.calls.length, 0);
     } finally { m.restore(); }
 });

@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspace } from "@/components/AccountBoundary";
+import type { RunStatus } from "@/lib/engine/types";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -13,8 +15,8 @@ interface RunRow {
     id: string;
     workflow_id: string;
     workflow_name: string | null;
-    status: "success" | "failed";
-    mode: "full" | "node" | "webhook";
+    status: RunStatus;
+    mode: "full" | "node" | "webhook" | "schedule";
     started_at: string;
     duration_ms: number;
     error: string | null;
@@ -26,7 +28,7 @@ interface RunDetail extends RunRow {
     steps_json: NodeRunResult[];
 }
 
-const MODE_LABEL: Record<RunRow["mode"], string> = { full: "Manual", node: "Single node", webhook: "Webhook" };
+const MODE_LABEL: Record<RunRow["mode"], string> = { full: "Manual", node: "Single node", webhook: "Webhook", schedule: "Scheduled" };
 
 const STEP_STYLES: Record<NodeRunResult["status"], { label: string; dot: string; chip: string }> = {
     success: { label: "Succeeded", dot: "bg-emerald-500", chip: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400" },
@@ -47,6 +49,16 @@ function timeAgo(dateString: string): string {
 const duration = (ms: number) => (ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`);
 
 function StatusPill({ status }: { status: RunRow["status"] }) {
+    if (status === "simulated" || status === "partial") return (
+        <span className="rounded-full bg-amber-500/15 px-2 py-1 text-xs text-amber-800 dark:text-amber-300">
+            {status === "partial" ? "Partially simulated" : "Simulated"}
+        </span>
+    );
+    if (status === "recovered") return (
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-500 text-black" title="Completed with handled errors">
+            <AlertCircle className="h-4 w-4" />
+        </span>
+    );
     return status === "success" ? (
         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white" title="Succeeded"><Check className="h-3.5 w-3.5" strokeWidth={3} /></span>
     ) : (
@@ -55,17 +67,18 @@ function StatusPill({ status }: { status: RunRow["status"] }) {
 }
 
 function Steps({ runId }: { runId: string }) {
+    const { request } = useWorkspace();
     const [steps, setSteps] = useState<NodeRunResult[] | null>(null);
     const [error, setError] = useState(false);
 
     useEffect(() => {
         let live = true;
-        fetch(`/api/runs/${runId}`)
+        request(`/api/runs/${runId}`)
             .then((r) => (r.ok ? r.json() : Promise.reject()))
             .then((d: { run: RunDetail }) => live && setSteps(d.run.steps_json ?? []))
             .catch(() => live && setError(true));
         return () => { live = false; };
-    }, [runId]);
+    }, [request, runId]);
 
     if (error) return <p className="px-1 py-3 text-sm text-destructive">Couldn&apos;t load this run&apos;s steps.</p>;
     if (!steps) return <div className="flex items-center gap-2 px-1 py-4 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading steps…</div>;
@@ -106,10 +119,11 @@ interface RunsPageProps {
 }
 
 export default function RunsPage({ onOpenWorkflow, onBrowseWorkflows }: RunsPageProps) {
+    const { request } = useWorkspace();
     const [runs, setRuns] = useState<RunRow[] | null>(null);
     const [error, setError] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
-    const [status, setStatus] = useState<"all" | "success" | "failed">("all");
+    const [status, setStatus] = useState<"all" | RunStatus>("all");
     const [workflow, setWorkflow] = useState("all");
     const [openId, setOpenId] = useState<string | null>(null);
     const [clearing, setClearing] = useState(false);
@@ -119,15 +133,18 @@ export default function RunsPage({ onOpenWorkflow, onBrowseWorkflows }: RunsPage
         setRefreshing(true);
         setError(false);
         try {
-            const r = await fetch("/api/runs?limit=100");
+            const r = await request("/api/runs?limit=100");
             if (!r.ok) throw new Error();
-            setRuns((await r.json()).runs);
+            // Older runs recorded simulations as successful.
+            const rows: RunRow[] = (await r.json()).runs;
+            setRuns(rows.map(row => row.status === "success" && row.simulated_count > 0
+                ? { ...row, status: "simulated" as const } : row));
         } catch {
             setError(true);
         } finally {
             setRefreshing(false);
         }
-    }, []);
+    }, [request]);
 
     useEffect(() => { load(); }, [load]);
 
@@ -146,7 +163,7 @@ export default function RunsPage({ onOpenWorkflow, onBrowseWorkflows }: RunsPage
     const clearHistory = async () => {
         setClearBusy(true);
         try {
-            const res = await fetch(`/api/runs${workflow === "all" ? "" : `?workflowId=${workflow}`}`, { method: "DELETE" });
+            const res = await request(`/api/runs${workflow === "all" ? "" : `?workflowId=${workflow}`}`, { method: "DELETE" });
             if (!res.ok) throw new Error();
             const { deleted } = await res.json();
             showToast(`Deleted ${deleted} run${deleted === 1 ? "" : "s"}`, "success");
@@ -177,8 +194,8 @@ export default function RunsPage({ onOpenWorkflow, onBrowseWorkflows }: RunsPage
 
                 {runs && runs.length > 0 && (
                     <div className="mb-5 flex flex-wrap items-center gap-3">
-                        <div className="flex items-center gap-1 rounded-full bg-muted p-1">
-                            {([["all", "All"], ["success", "Succeeded"], ["failed", failedCount ? `Failed (${failedCount})` : "Failed"]] as const).map(([v, label]) => (
+                        <div className="flex flex-wrap items-center gap-1 rounded-2xl bg-muted p-1">
+                            {([["all", "All"], ["success", "Succeeded"], ["recovered", "Recovered"], ["simulated", "Simulated"], ["partial", "Partially simulated"], ["failed", failedCount ? `Failed (${failedCount})` : "Failed"]] as const).map(([v, label]) => (
                                 <button key={v} onClick={() => setStatus(v)} className={cn("h-8 rounded-full px-3.5 text-sm font-medium transition-colors", status === v ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground")}>
                                     {label}
                                 </button>
@@ -237,7 +254,7 @@ export default function RunsPage({ onOpenWorkflow, onBrowseWorkflows }: RunsPage
                                     <div className="min-w-0 flex-1">
                                         <p className="truncate font-medium">{r.workflow_name ?? "Deleted workflow"}</p>
                                         <p className="mt-0.5 truncate text-sm text-muted-foreground">
-                                            {r.status === "failed" && r.error ? r.error : `${r.step_count} steps${r.simulated_count ? ` · ${r.simulated_count} simulated` : ""}`}
+                                            {r.status === "recovered" ? "Completed with handled errors" : r.status === "failed" && r.error ? r.error : `${r.step_count} steps${r.simulated_count ? ` · ${r.simulated_count} simulated` : ""}`}
                                         </p>
                                     </div>
                                     <span className="hidden rounded-full bg-muted px-2.5 py-1 text-xs font-medium text-muted-foreground sm:inline">{MODE_LABEL[r.mode] ?? r.mode}</span>

@@ -20,7 +20,6 @@ export default function ResetPasswordPage() {
 
     useEffect(() => {
         const q = new URLSearchParams(window.location.search);
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- the query string only exists in the browser
         setToken(q.get("error") ? null : q.get("token"));
     }, []);
 
@@ -31,11 +30,17 @@ export default function ResetPasswordPage() {
         if (!token || !policy.ok) return;
         setBusy(true);
         setError(null);
-        const { error: err } = await authClient.resetPassword({ newPassword: password, token });
-        setBusy(false);
-        if (err) {
-            setError(err.code === "INVALID_TOKEN" ? "This link has expired or was already used. Ask for a new one." : err.message || "Couldn't reset your password.");
+        try {
+            const { error: err } = await authClient.resetPassword({ newPassword: password, token });
+            if (err) {
+                setError(err.code === "INVALID_TOKEN" ? "This link has expired or was already used. Ask for a new one." : err.message || "Couldn't reset your password.");
+                return;
+            }
+        } catch {
+            setError("Could not confirm the password change. Check your connection and try signing in.");
             return;
+        } finally {
+            setBusy(false);
         }
         showToast("Password changed. Sign in with your new password.", "success");
         router.push("/login");
@@ -63,7 +68,7 @@ export default function ResetPasswordPage() {
                         <p className="mt-2 text-sm text-muted-foreground">You&apos;ll be signed out everywhere else once it&apos;s changed.</p>
                         <form onSubmit={submit} className="mt-6 space-y-3">
                             <PasswordField value={password} onChange={setPassword} mode="new" disabled={busy} label="New password" placeholder="New password" />
-                            {error && <p role="alert" className="rounded-xl bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">{error}</p>}
+                            {error && <p role="alert" className="rounded-xl bg-destructive/10 px-3.5 py-2.5 text-sm text-red-900 dark:text-red-300">{error}</p>}
                             <button type="submit" disabled={busy || !policy.ok} className="group flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground text-sm font-semibold text-background transition-transform hover:scale-[1.02] disabled:opacity-60 disabled:hover:scale-100">
                                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <>Change password <ArrowRight className="h-4 w-4" /></>}
                             </button>

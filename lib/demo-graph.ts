@@ -14,7 +14,7 @@ export interface DemoNode {
 export interface DemoEdge {
     source: string;
     target: string;
-    label?: "true" | "false";
+    label?: string;
 }
 
 export interface DemoGraph {
@@ -179,7 +179,8 @@ export function runPlan(graph: DemoGraph): string[] {
         const isLogic = byId.get(id)?.type === "logic";
         for (const e of graph.edges) {
             if (e.source !== id) continue;
-            if (isLogic && e.label === "false") continue;
+            if (e.label === "error") continue;
+            if (isLogic && e.label && e.label !== (byId.get(id)?.provider === "switch" ? "normal" : "true")) continue;
             queue.push(e.target);
         }
     }

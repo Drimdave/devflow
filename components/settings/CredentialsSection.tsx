@@ -1,5 +1,6 @@
 "use client";
 
+import { useWorkspace } from "@/components/AccountBoundary";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Check, Copy, KeyRound, Loader2, Lock, Pencil, Plus, Trash2 } from "lucide-react";
@@ -19,6 +20,7 @@ const inputCls = "h-12 w-full rounded-2xl bg-muted px-4 text-sm outline-none tra
 const labelCls = "mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground";
 
 export default function CredentialsSection() {
+    const { request } = useWorkspace();
     const [items, setItems] = useState<Credential[] | null>(null);
     const [failed, setFailed] = useState(false);
     const [editing, setEditing] = useState<Credential | "new" | null>(null);
@@ -35,13 +37,13 @@ export default function CredentialsSection() {
     const load = useCallback(async () => {
         setFailed(false);
         try {
-            const r = await fetch("/api/credentials");
+            const r = await request("/api/credentials");
             if (!r.ok) throw new Error();
             setItems((await r.json()).credentials);
         } catch {
             setFailed(true);
         }
-    }, []);
+    }, [request]);
     useEffect(() => { load(); }, [load]);
 
     // Arriving from "Add it" in the chat or run logs: open the form with the name filled in
@@ -68,7 +70,7 @@ export default function CredentialsSection() {
         setFormError("");
         try {
             const isNew = editing === "new";
-            const res = await fetch(isNew ? "/api/credentials" : `/api/credentials/${editing.id}`, {
+            const res = await request(isNew ? "/api/credentials" : `/api/credentials/${editing.id}`, {
                 method: isNew ? "POST" : "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(isNew ? { name, value, description } : { value: value || undefined, description }),
@@ -90,7 +92,7 @@ export default function CredentialsSection() {
         if (!deleting) return;
         setBusy(true);
         try {
-            const res = await fetch(`/api/credentials/${deleting.id}`, { method: "DELETE" });
+            const res = await request(`/api/credentials/${deleting.id}`, { method: "DELETE" });
             if (!res.ok) throw new Error();
             showToast(`${deleting.name} deleted`, "error");
             setDeleting(null);

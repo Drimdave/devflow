@@ -23,5 +23,5 @@ export default async function Page({
         redirect("/login");
     }
 
-    return <AppLoader initialSlug={slug} />;
+    return <AppLoader key={session.user.id} owner={session.user.id} initialSlug={slug} />;
 }

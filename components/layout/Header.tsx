@@ -123,7 +123,7 @@ export default function Header({ workflowName, isSaving, lastSaved, hasUnsavedCh
                         {isEditing ? (
                             <div className="flex min-w-0 flex-1 items-center gap-1.5">
                                 <input
-                                    ref={inputRef}
+                                    aria-label="Workflow name" ref={inputRef}
                                     value={editValue}
                                     onChange={(e) => setEditValue(e.target.value)}
                                     onBlur={confirmEdit}
@@ -132,7 +132,7 @@ export default function Header({ workflowName, isSaving, lastSaved, hasUnsavedCh
                                     autoFocus
                                 />
                                 <button
-                                    onClick={confirmEdit}
+                                    aria-label="Confirm name" onClick={confirmEdit}
                                     className="flex h-6 w-6 items-center justify-center rounded-lg text-foreground hover:bg-muted transition-colors"
                                 >
                                     <Check className="h-4 w-4" />
@@ -166,7 +166,7 @@ export default function Header({ workflowName, isSaving, lastSaved, hasUnsavedCh
             {/* Right: Actions */}
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 <button
-                    onClick={onSave}
+                    aria-label={isSaving ? "Saving…" : "Save"} onClick={onSave}
                     disabled={isSaving}
                     className="flex h-10 items-center gap-2 rounded-full bg-muted px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50 sm:px-4"
                 >
@@ -209,7 +209,7 @@ export default function Header({ workflowName, isSaving, lastSaved, hasUnsavedCh
                 {/* ··· More Menu */}
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                        <button className="flex h-10 w-10 items-center justify-center rounded-full bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
+                        <button aria-label="Workflow options" className="flex h-10 w-10 items-center justify-center rounded-full bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
                             <MoreHorizontal className="h-4 w-4" />
                         </button>
                     </DropdownMenuTrigger>

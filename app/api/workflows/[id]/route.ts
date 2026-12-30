@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { sql } from "@/lib/db";
-import { auth } from "@/lib/auth";
+import { workspaceSession } from "@/lib/workspace-session";
 import { headers } from "next/headers";
 import { rateLimit } from "@/lib/limits";
 import { UUID_RE, parseWorkflowInput, readJson } from "@/lib/validate";
@@ -12,7 +12,7 @@ type RouteContext = { params: Promise<{ id: string }> };
 export async function GET(request: Request, context: RouteContext) {
     try {
         const reqHeaders = await headers();
-        const session = await auth.api.getSession({ headers: reqHeaders });
+        const session = await workspaceSession(reqHeaders);
         if (!session) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
@@ -43,7 +43,7 @@ export async function GET(request: Request, context: RouteContext) {
 export async function PUT(request: Request, context: RouteContext) {
     try {
         const reqHeaders = await headers();
-        const session = await auth.api.getSession({ headers: reqHeaders });
+        const session = await workspaceSession(reqHeaders);
         if (!session) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }
@@ -105,7 +105,7 @@ export async function PUT(request: Request, context: RouteContext) {
 export async function DELETE(request: Request, context: RouteContext) {
     try {
         const reqHeaders = await headers();
-        const session = await auth.api.getSession({ headers: reqHeaders });
+        const session = await workspaceSession(reqHeaders);
         if (!session) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
         }

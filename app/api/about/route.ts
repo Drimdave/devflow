@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
-import { auth } from "@/lib/auth";
+import { workspaceSession } from "@/lib/workspace-session";
 import { GROQ_MODEL } from "@/lib/workflow-ai";
 
 export const dynamic = "force-dynamic";
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 // Facts shown on the Settings page. Deliberately minimal: a model id and a region name,
 // never the connection string or any key.
 export async function GET() {
-    const session = await auth.api.getSession({ headers: await headers() });
+    const session = await workspaceSession(await headers());
     if (!session) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }

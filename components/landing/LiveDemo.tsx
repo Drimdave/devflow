@@ -149,7 +149,7 @@ export default function LiveDemo({ className }: { className?: string }) {
                         className={cn(
                             "hidden shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold sm:inline-flex",
                             finished
-                                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+                                ? "bg-muted text-muted-foreground"
                                 : running
                                     ? "bg-volt text-volt-foreground"
                                     : "bg-muted text-muted-foreground"
@@ -157,7 +157,7 @@ export default function LiveDemo({ className }: { className?: string }) {
                     >
                         {running && <Loader2 className="h-3 w-3 animate-spin" />}
                         {finished && <Check className="h-3 w-3" strokeWidth={3} />}
-                        {finished ? "Ran successfully" : running ? "Running" : "Draft"}
+                        {running ? "Simulating" : "Preview only"}
                     </span>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
@@ -178,7 +178,7 @@ export default function LiveDemo({ className }: { className?: string }) {
                         <span className="flex h-4 w-4 items-center justify-center rounded-full bg-volt text-volt-foreground">
                             {finished ? <RotateCcw className="h-2.5 w-2.5" strokeWidth={3} /> : <Play className="h-2 w-2 fill-current" />}
                         </span>
-                        {finished ? "Replay" : "Run"}
+                        {finished ? "Replay preview" : "Preview"}
                     </button>
                 </div>
             </div>
@@ -256,7 +256,7 @@ export default function LiveDemo({ className }: { className?: string }) {
                                 )}
                                 style={{ left: mx, top: my }}
                             >
-                                {yes ? "Yes" : "No"}
+                                {yes ? "Yes" : e.label === "false" ? "No" : e.label}
                             </span>
                         );
                     })}

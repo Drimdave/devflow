@@ -14,6 +14,7 @@ const text = (v: unknown) => (typeof v === "string" ? v : "").toLowerCase();
 
 export function triggerKindOf(node: { label?: string; config?: Record<string, any> }): TriggerKind {
     const c = node.config ?? {};
+    if (c.previewOnly === true) return "other";
     const p = c.parameters && typeof c.parameters === "object" ? c.parameters : {};
     const provider = `${text(c.provider)} ${text(c.source)} ${text(p.source)}`;
     const label = text(node.label);

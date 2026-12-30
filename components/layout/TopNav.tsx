@@ -1,10 +1,11 @@
 "use client";
 
+import { useWorkspace } from "@/components/AccountBoundary";
 import { useRouter } from "next/navigation";
 import { Home, Workflow, Box, History, Settings, Plus, LogOut, Loader2, Menu, Check, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Logo } from "@/components/ui/logo";
-import { signOut, useSession } from "@/lib/auth-client";
+import { useSession } from "@/lib/auth-client";
 import type { SidebarView } from "@/components/layout/Sidebar";
 import {
     DropdownMenu,
@@ -30,6 +31,7 @@ interface TopNavProps {
 }
 
 export default function TopNav({ currentView, onViewChange, onNewWorkflow }: TopNavProps) {
+    const { logout, signingOut } = useWorkspace();
     const { data: session, isPending } = useSession();
     const router = useRouter();
     // The editor (view "nodes") is part of Workflows, so that tab stays lit while you build
@@ -89,7 +91,7 @@ export default function TopNav({ currentView, onViewChange, onNewWorkflow }: Top
                 </DropdownMenu>
 
                 <button
-                    onClick={onNewWorkflow}
+                    aria-label="New workflow" onClick={onNewWorkflow}
                     className="flex h-10 items-center gap-1.5 rounded-full bg-volt px-4 text-sm font-semibold text-volt-foreground transition-transform hover:scale-[1.03] active:scale-95"
                 >
                     <Plus className="h-4 w-4" strokeWidth={2.5} />
@@ -118,10 +120,7 @@ export default function TopNav({ currentView, onViewChange, onNewWorkflow }: Top
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
                                 className="text-destructive focus:text-destructive"
-                                onClick={async () => {
-                                    await signOut();
-                                    router.refresh();
-                                }}
+                                disabled={signingOut} onClick={logout}
                             >
                                 <LogOut className="mr-2 h-3.5 w-3.5" />
                                 Sign out

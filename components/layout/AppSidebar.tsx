@@ -1,11 +1,12 @@
 "use client";
 
+import { useWorkspace } from "@/components/AccountBoundary";
+import { preferenceKey } from "@/lib/account";
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Home, Workflow, Box, History, Settings, Plus, LogOut, PanelLeftClose, PanelLeftOpen, ChevronsUpDown, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Logo, LogoMark } from "@/components/ui/logo";
-import { signOut, useSession } from "@/lib/auth-client";
+import { useSession } from "@/lib/auth-client";
 import type { SidebarView } from "@/components/layout/Sidebar";
 import {
     DropdownMenu,
@@ -38,11 +39,11 @@ interface AppSidebarProps {
     refreshKey: number;
 }
 
-const STORAGE_KEY = "devflow-nav-collapsed";
 
 export default function AppSidebar({ currentView, activeWorkflowId, onViewChange, onNewWorkflow, onOpenWorkflow, refreshKey }: AppSidebarProps) {
+    const { request, owner, logout, signingOut } = useWorkspace();
+    const navKey = preferenceKey(owner, "nav-collapsed");
     const { data: session } = useSession();
-    const router = useRouter();
     // null = follow the view: expanded on full pages, a slim rail in the editor (which has its own panels)
     const [pinned, setPinned] = useState<boolean | null>(null);
     const [recent, setRecent] = useState<RecentWorkflow[]>([]);
@@ -58,21 +59,21 @@ export default function AppSidebar({ currentView, activeWorkflowId, onViewChange
 
     useEffect(() => {
         try {
-            const v = localStorage.getItem(STORAGE_KEY);
+            const v = localStorage.getItem(navKey);
             // eslint-disable-next-line react-hooks/set-state-in-effect -- read the saved preference after mount (localStorage is browser-only)
             if (v === "1") setPinned(true);
             else if (v === "0") setPinned(false);
         } catch { /* storage unavailable */ }
-    }, []);
+    }, [navKey]);
 
     useEffect(() => {
         let live = true;
-        fetch("/api/workflows")
+        request("/api/workflows")
             .then((r) => (r.ok ? r.json() : Promise.reject()))
             .then((d) => live && setRecent((d.workflows ?? []).slice(0, 5).map((w: any) => ({ id: w.id, name: w.name || "Untitled Workflow" }))))
             .catch(() => {});
         return () => { live = false; };
-    }, [refreshKey]);
+    }, [request, refreshKey]);
 
     const inEditor = currentView === "nodes";
     const forcedRail = inEditor && narrow;
@@ -82,7 +83,7 @@ export default function AppSidebar({ currentView, activeWorkflowId, onViewChange
     const toggle = () => {
         const next = !collapsed;
         setPinned(next);
-        try { localStorage.setItem(STORAGE_KEY, next ? "1" : "0"); } catch { /* ignore */ }
+        try { localStorage.setItem(navKey, next ? "1" : "0"); } catch { /* ignore */ }
     };
 
     const itemCls = (active: boolean) =>
@@ -187,7 +188,7 @@ export default function AppSidebar({ currentView, activeWorkflowId, onViewChange
                                 <p className="truncate text-xs text-muted-foreground">{session.user.email}</p>
                             </DropdownMenuLabel>
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={async () => { await signOut(); router.refresh(); }}>
+                            <DropdownMenuItem className="text-destructive focus:text-destructive" disabled={signingOut} onClick={logout}>
                                 <LogOut className="mr-2 h-3.5 w-3.5" />
                                 Sign out
                             </DropdownMenuItem>

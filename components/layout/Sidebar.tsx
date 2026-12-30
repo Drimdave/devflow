@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspace } from "@/components/AccountBoundary";
+import { preferenceKey } from "@/lib/account";
 import { cn } from "@/lib/utils";
 import { useState, useEffect, useMemo } from "react";
 import {
@@ -66,17 +68,17 @@ const nodeLibraryData: NodeCategory[] = [
         nodes: [
             { name: "Webhook", icon: Webhook, description: "HTTP webhook trigger", config: { source: "Webhook", method: "POST", path: "/hook", sample: '{"name":"Ada","email":"ada@example.com","amount":120}' } },
             { name: "Schedule", icon: CalendarClock, description: "Run on a schedule", config: { cron: "0 * * * *", timezone: "UTC" } },
-            { name: "Form Submit", icon: FileInput, description: "On form submission", config: { formId: "", provider: "Typeform" } },
+            { name: "Form Submit", icon: FileInput, description: "Simulated form submission", config: { formId: "", provider: "Typeform" } },
             { name: "Manual", icon: Hand, description: "Run manually", config: {} },
         ],
     },
     {
         type: "Action", kind: "action", icon: Play,
         nodes: [
-            { name: "HTTP Request", icon: Globe, description: "Make an API call", config: { method: "GET", url: "https://api.github.com/zen" } },
-            { name: "Send Email", icon: Mail, description: "Send email via SMTP", config: { provider: "Resend", apiKey: "{{secrets.RESEND_API_KEY}}", to: "", subject: "", text: "" } },
-            { name: "Send Message", icon: MessageSquare, description: "Slack or Discord message", config: { platform: "Slack", webhookUrl: "", text: "New event: {{input.name}}" } },
-            { name: "Notification", icon: Bell, description: "Push notification", config: { title: "", priority: "High" } },
+            { name: "HTTP Request", icon: Globe, description: "Make an API call", config: { method: "GET", provider: "http", url: "" } },
+            { name: "Send Email", icon: Mail, description: "Email via Resend", config: { provider: "Resend", apiKey: "{{secrets.RESEND_API_KEY}}", to: "", subject: "", text: "" } },
+            { name: "Send Message", icon: MessageSquare, description: "Slack or Discord message", config: { platform: "Slack", webhookUrl: "{{secrets.SLACK_WEBHOOK}}", text: "New event: {{input.name}}" } },
+            { name: "Notification", icon: Bell, description: "Simulated push notification", config: { title: "", priority: "High" } },
             { name: "AI Prompt", icon: Sparkles, description: "LLM text generation", config: { prompt: "Summarize this in one sentence: {{input}}" } },
         ],
     },
@@ -92,10 +94,10 @@ const nodeLibraryData: NodeCategory[] = [
     {
         type: "Data", kind: "data", icon: Database,
         nodes: [
-            { name: "Database Query", icon: HardDrive, description: "Run a SQL query", config: { provider: "Postgres", connection: "{{secrets.POSTGRES_URL}}", query: "SELECT * FROM users LIMIT 10", allowWrites: "false" } },
+            { name: "Database Query", icon: HardDrive, description: "Run a SQL query", config: { provider: "Postgres", connection: "{{secrets.POSTGRES_URL}}", query: "SELECT 1 AS connected", allowWrites: "false" } },
             { name: "JSON Transform", icon: FileJson, description: "Parse or reshape JSON", config: { mapping: "{}" } },
-            { name: "Spreadsheet", icon: Table2, description: "Read or write sheets", config: { sheetId: "", range: "A1:Z" } },
-            { name: "File Upload", icon: Upload, description: "Upload to storage", config: { bucket: "uploads", path: "/" } },
+            { name: "Spreadsheet", icon: Table2, description: "Simulated spreadsheet", config: { sheetId: "", range: "A1:Z" } },
+            { name: "File Upload", icon: Upload, description: "Simulated upload", config: { bucket: "uploads", path: "/" } },
         ],
     },
 ];
@@ -154,9 +156,10 @@ const FILTERS: { value: "all" | NodeKind; label: string }[] = [
     { value: "logic", label: "Logic" },
     { value: "data", label: "Data" },
 ];
-const RECENT_KEY = "devflow-recent-nodes";
 
 function NodeLibraryPanel({ onNodeAdded }: { onNodeAdded?: () => void }) {
+    const { owner } = useWorkspace();
+    const recentKey = preferenceKey(owner, "recent-nodes");
     const [searchQuery, setSearchQuery] = useState("");
     const [filter, setFilter] = useState<"all" | NodeKind>("all");
     const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -164,16 +167,16 @@ function NodeLibraryPanel({ onNodeAdded }: { onNodeAdded?: () => void }) {
 
     useEffect(() => {
         try {
-            const saved = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
+            const saved = JSON.parse(localStorage.getItem(recentKey) || "[]");
             // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists after mount, so this can't be a lazy initial state
             if (Array.isArray(saved)) setRecent(saved.filter((x) => typeof x === "string").slice(0, 4));
         } catch { /* storage unavailable */ }
-    }, []);
+    }, [recentKey]);
 
     const remember = (name: string) => {
         setRecent((prev) => {
             const next = [name, ...prev.filter((n) => n !== name)].slice(0, 4);
-            try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+            try { localStorage.setItem(recentKey, JSON.stringify(next)); } catch { /* ignore */ }
             return next;
         });
     };

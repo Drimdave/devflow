@@ -1,5 +1,6 @@
 "use client";
 
+import AccountBoundary from "@/components/AccountBoundary";
 import dynamic from "next/dynamic";
 
 // The editor (React Flow, panels, chat) is a big chunk of JS that landing-page visitors never
@@ -12,6 +13,6 @@ const ClientPage = dynamic(() => import("./ClientPage"), {
     loading: () => <div className="h-screen w-screen bg-background" aria-busy="true" />,
 });
 
-export default function AppLoader({ initialSlug }: { initialSlug?: string[] }) {
-    return <ClientPage initialSlug={initialSlug} />;
+export default function AppLoader({ owner, initialSlug }: { owner: string; initialSlug?: string[] }) {
+    return <AccountBoundary key={owner} owner={owner}><ClientPage initialSlug={initialSlug} /></AccountBoundary>;
 }

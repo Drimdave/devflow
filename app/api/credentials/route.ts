@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { sql } from "@/lib/db";
-import { auth } from "@/lib/auth";
+import { workspaceSession } from "@/lib/workspace-session";
 import { rateLimit } from "@/lib/limits";
 import { CREDENTIAL_NAME, encryptSecret } from "@/lib/secrets-crypto";
 
@@ -14,7 +14,7 @@ const MAX_VALUE = 4000;
 
 // GET /api/credentials: names and hints only. Values never leave the server.
 export async function GET() {
-    const session = await auth.api.getSession({ headers: await headers() });
+    const session = await workspaceSession(await headers());
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const credentials = await sql`
         SELECT id, name, description, hint, created_at, updated_at FROM credentials
@@ -24,7 +24,7 @@ export async function GET() {
 
 // POST /api/credentials { name, value, description? }
 export async function POST(req: Request) {
-    const session = await auth.api.getSession({ headers: await headers() });
+    const session = await workspaceSession(await headers());
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     const limit = await rateLimit(`cred:${session.user.id}`, 30, 60_000);
