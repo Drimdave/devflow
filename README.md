@@ -6,9 +6,9 @@ Describe a workflow in plain English, inspect the steps on a canvas, then run it
 
 [Try the live demo](https://devflow-delta-ruby.vercel.app) · [Read the engineering case study](./CASE_STUDY.md) · [Run the offline checks](#offline-checks)
 
-**Version note**
+**Release note**
 
-The demo runs an earlier build. The AI edit, layout and validation changes described here have been tested locally.
+The 30 December 2026 release is live. Production checks covered account isolation, manual and webhook runs, HTTP recovery, and saved run history.
 
 ![Inventory workflow with separate paths for a stock report and an engineering alert](./docs/screenshots/inventory-editor.png)
 

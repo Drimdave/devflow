@@ -8,9 +8,9 @@ The model had moved the HTTP step to make room for the delay. My code put it bac
 
 That bug changed how I test AI edits in [DevFlow](./README.md), a visual workflow builder I created. I now check what the model proposed, what the application accepted and where the steps ended up.
 
-**Version note**
+**Release note**
 
-I tested the fixes below locally. The [public demo](https://devflow-delta-ruby.vercel.app) still runs the earlier build.
+The 30 December 2026 release is live. Production checks covered account isolation, manual and webhook runs, HTTP recovery, and saved run history.
 
 ## What I built
 
